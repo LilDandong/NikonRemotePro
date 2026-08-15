@@ -1,0 +1,129 @@
+import Foundation
+import Combine
+import SwiftUI
+
+@MainActor
+public class CameraViewModel: ObservableObject {
+    @Published public private(set) var connectionState: ConnectionState = .disconnected
+    @Published public private(set) var cameraStatus: CameraStatusModel = CameraStatusModel()
+    @Published public var errorMessage: String? = nil
+    @Published public var showingErrorAlert: Bool = false
+    
+    public let discoveryService = BonjourDiscoveryService()
+    
+    private var activeService: CameraServiceProtocol
+    private let mockAdapter = MockCameraAdapter()
+    private let nikonAdapter = NikonSDKAdapter()
+    
+    private var cancellables = Set<AnyCancellable>()
+    
+    public init(useMock: Bool = true) {
+        self.activeService = useMock ? mockAdapter : nikonAdapter
+        setupBindings()
+    }
+    
+    private func setupBindings() {
+        cancellables.removeAll()
+        
+        activeService.connectionStatePublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] state in
+                self?.connectionState = state
+            }
+            .store(in: &cancellables)
+            
+        activeService.cameraStatusPublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] status in
+                self?.cameraStatus = status
+            }
+            .store(in: &cancellables)
+    }
+    
+    /// 切换底层 Adapter (Mock vs SDK)
+    public func setAdapter(useMock: Bool) {
+        Task {
+            await activeService.disconnect()
+            activeService = useMock ? mockAdapter : nikonAdapter
+            setupBindings()
+        }
+    }
+    
+    /// 开始扫描 Bonjour / Wi-Fi Bridge
+    public func startDiscovery() {
+        discoveryService.startDiscovery(includeMock: true)
+    }
+    
+    /// 停止扫描
+    public func stopDiscovery() {
+        discoveryService.stopDiscovery()
+    }
+    
+    /// 连接设备
+    public func connect(to device: DiscoveredDevice) {
+        Task {
+            do {
+                try await activeService.connect(to: device)
+            } catch {
+                self.errorMessage = error.localizedDescription
+                self.showingErrorAlert = true
+            }
+        }
+    }
+    
+    /// 断开连接
+    public func disconnect() {
+        Task {
+            await activeService.disconnect()
+        }
+    }
+    
+    /// 拍照快门
+    public func triggerShutter() {
+        Task {
+            do {
+                _ = try await activeService.triggerShutter()
+            } catch {
+                self.errorMessage = error.localizedDescription
+                self.showingErrorAlert = true
+            }
+        }
+    }
+    
+    /// 参数更新方法
+    public func setISO(_ iso: ISOMode) {
+        Task {
+            try? await activeService.setISO(iso)
+        }
+    }
+    
+    public func setAperture(_ aperture: ApertureValue) {
+        Task {
+            try? await activeService.setAperture(aperture)
+        }
+    }
+    
+    public func setShutterSpeed(_ speed: ShutterSpeedValue) {
+        Task {
+            try? await activeService.setShutterSpeed(speed)
+        }
+    }
+    
+    public func setEV(_ ev: ExposureCompensationValue) {
+        Task {
+            try? await activeService.setEV(ev)
+        }
+    }
+    
+    public func setFocusMode(_ mode: FocusModeValue) {
+        Task {
+            try? await activeService.setFocusMode(mode)
+        }
+    }
+    
+    public func toggleLiveView() {
+        Task {
+            try? await activeService.toggleLiveView(!cameraStatus.isLiveViewActive)
+        }
+    }
+}
