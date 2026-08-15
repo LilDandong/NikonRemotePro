@@ -11,7 +11,7 @@ struct SettingsView: View {
             Form {
                 Section(header: Text("适配器与测试模式 (Adapter Mode)")) {
                     Toggle("开启 Mock 模拟适配器", isOn: $useMockAdapter)
-                        .onChange(of: useMockAdapter) { newValue in
+                        .onChange(of: useMockAdapter) { _, newValue in
                             viewModel.setAdapter(useMock: newValue)
                         }
                     
@@ -40,8 +40,10 @@ struct SettingsView: View {
                 }
                 
                 Section(header: Text("调试与日志")) {
-                    Button("清空连接与消息缓存") {
-                        // 清空动作存根
+                    Button("重置连接与搜索缓存") {
+                        viewModel.disconnect()
+                        viewModel.stopDiscovery()
+                        viewModel.startDiscovery()
                     }
                     .foregroundColor(.red)
                     

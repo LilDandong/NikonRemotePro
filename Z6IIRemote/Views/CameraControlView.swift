@@ -336,7 +336,12 @@ struct CameraControlView: View {
             
             // 快门大按键
             Button(action: {
-                viewModel.triggerShutter()
+                if viewModel.connectionState.isConnected {
+                    viewModel.triggerShutter()
+                } else {
+                    viewModel.errorMessage = "相机未连接，请前往【设备连接】选项卡搜索 Bonjour 网络设备或开启 Mock 模拟器。"
+                    viewModel.showingErrorAlert = true
+                }
             }) {
                 ZStack {
                     Circle()
@@ -354,8 +359,7 @@ struct CameraControlView: View {
                     }
                 }
             }
-            .disabled(!viewModel.connectionState.isConnected)
-            .opacity(viewModel.connectionState.isConnected ? 1.0 : 0.4)
+            .opacity(viewModel.connectionState.isConnected ? 1.0 : 0.5)
             
             Button(action: {}) {
                 VStack(spacing: 4) {

@@ -3,6 +3,7 @@ import Combine
 import Network
 
 /// Bonjour 与 Wi-Fi Bridge 广播发现服务
+@MainActor
 public class BonjourDiscoveryService: ObservableObject {
     @Published public private(set) var discoveredDevices: [DiscoveredDevice] = []
     @Published public private(set) var isSearching: Bool = false
