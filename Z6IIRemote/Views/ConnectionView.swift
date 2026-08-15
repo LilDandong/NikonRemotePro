@@ -107,14 +107,14 @@ struct ConnectionView: View {
                         )
                         viewModel.connect(to: mockDevice)
                     }) {
-                        Label("一键连接到 Z6 II Mock 模拟器", systemName: "play.circle.fill")
+                        Label("一键连接到 Z6 II Mock 模拟器", systemImage: "play.circle.fill")
                             .foregroundColor(.orange)
                     }
                     
                     Button(action: {
                         showingManualSheet = true
                     }) {
-                        Label("手动配置 Bridge IP 与端口...", systemName: "slider.horizontal.3")
+                        Label("手动配置 Bridge IP 与端口...", systemImage: "slider.horizontal.3")
                     }
                 }
             }
