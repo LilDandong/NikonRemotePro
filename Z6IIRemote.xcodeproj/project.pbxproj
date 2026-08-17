@@ -18,6 +18,9 @@
 		B1000009 /* ConnectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000009 /* ConnectionView.swift */; };
 		B1000010 /* CameraControlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000010 /* CameraControlView.swift */; };
 		B1000011 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000011 /* SettingsView.swift */; };
+		B1000013 /* NikonPTPCodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000013 /* NikonPTPCodes.swift */; };
+		B1000014 /* PTPPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000014 /* PTPPacket.swift */; };
+		B1000015 /* PTPIPSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000015 /* PTPIPSession.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -34,6 +37,9 @@
 		F1000010 /* CameraControlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraControlView.swift; sourceTree = "<group>"; };
 		F1000011 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		F1000012 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F1000013 /* NikonPTPCodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonPTPCodes.swift; sourceTree = "<group>"; };
+		F1000014 /* PTPPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTPPacket.swift; sourceTree = "<group>"; };
+		F1000015 /* PTPIPSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTPIPSession.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -85,8 +91,19 @@
 				F1000005 /* BonjourDiscoveryService.swift */,
 				F1000006 /* MockCameraAdapter.swift */,
 				F1000007 /* NikonAdapter.swift */,
+				A10000000000000000000020 /* PTPIP */,
 			);
 			path = Core;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000020 /* PTPIP */ = {
+			isa = PBXGroup;
+			children = (
+				F1000013 /* NikonPTPCodes.swift */,
+				F1000014 /* PTPPacket.swift */,
+				F1000015 /* PTPIPSession.swift */,
+			);
+			path = PTPIP;
 			sourceTree = "<group>";
 		};
 		A10000000000000000000013 /* ViewModels */ = {
@@ -194,6 +211,9 @@
 				B1000009 /* ConnectionView.swift in Sources */,
 				B1000010 /* CameraControlView.swift in Sources */,
 				B1000011 /* SettingsView.swift in Sources */,
+				B1000013 /* NikonPTPCodes.swift in Sources */,
+				B1000014 /* PTPPacket.swift in Sources */,
+				B1000015 /* PTPIPSession.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

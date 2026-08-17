@@ -1,0 +1,117 @@
+import Foundation
+
+/// PTP/IP 报文类型代码 (PTP/IP Packet Types)
+public enum PTPIPType: UInt32 {
+    case initCommandRequest = 1
+    case initCommandAck = 2
+    case initEventRequest = 3
+    case initEventAck = 4
+    case operationRequest = 6
+    case operationResponse = 7
+    case startDataPacket = 9
+    case dataPacket = 10
+    case endDataPacket = 12
+    case ping = 13
+    case pong = 14
+}
+
+/// PTP/IP 命令操作码 (OpCodes)
+public enum PTPOpCode: UInt16 {
+    case getDeviceInfo = 0x1001
+    case openSession = 0x1002
+    case closeSession = 0x1003
+    case getStorageIDs = 0x1004
+    case getStorageInfo = 0x1005
+    case getNumObjects = 0x1006
+    case getObjectHandles = 0x1007
+    case getObjectInfo = 0x1008
+    case getObject = 0x1009
+    case getDevicePropDesc = 0x1014
+    case getDevicePropValue = 0x1015
+    case setDevicePropValue = 0x1016
+    case initiateCapture = 0x100E
+    
+    // Nikon 专属 Vendor 拓展 OpCode
+    case nikonStartLiveView = 0x9201
+    case nikonGetLiveViewImage = 0x9202
+    case nikonEndLiveView = 0x9203
+    case nikonDeviceReady = 0x9207
+}
+
+/// PTP 设备属性代码 (Device Property Codes)
+public enum PTPDevPropCode: UInt16 {
+    case iso = 0x5001
+    case batteryLevel = 0x5002
+    case aperture = 0x5007
+    case shutterSpeed = 0x500D
+    case exposureCompensation = 0x5010
+    case focusMode = 0x500A
+}
+
+/// PTP 属性值转换辅助
+public struct NikonPTPValueConverter {
+    
+    /// ISO 模式转 PTP 数值
+    public static func isoToPTP(_ iso: ISOMode) -> UInt16 {
+        switch iso {
+        case .auto: return 0x0000
+        case .iso100: return 100
+        case .iso200: return 200
+        case .iso400: return 400
+        case .iso800: return 800
+        case .iso1600: return 1600
+        case .iso3200: return 3200
+        case .iso6400: return 6400
+        case .iso12800: return 12800
+        case .iso25600: return 25600
+        }
+    }
+    
+    /// 光圈值转 PTP 数值 (F-Number * 100)
+    public static func apertureToPTP(_ aperture: ApertureValue) -> UInt16 {
+        switch aperture {
+        case .f1_4: return 140
+        case .f1_8: return 180
+        case .f2_8: return 280
+        case .f4_0: return 400
+        case .f5_6: return 560
+        case .f8_0: return 800
+        case .f11_0: return 1100
+        case .f16_0: return 1600
+        case .f22_0: return 2200
+        }
+    }
+    
+    /// 快门速度转 PTP 编码 (四字节 APEX / 倒数格式)
+    public static func shutterSpeedToPTP(_ speed: ShutterSpeedValue) -> UInt32 {
+        switch speed {
+        case .s1_8000: return 0x00011F40 // 1/8000
+        case .s1_4000: return 0x00010FA0
+        case .s1_2000: return 0x000107D0
+        case .s1_1000: return 0x000103E8
+        case .s1_500:  return 0x000101F4
+        case .s1_250:  return 0x000100FA
+        case .s1_125:  return 0x0001007D
+        case .s1_60:   return 0x0001003C
+        case .s1_30:   return 0x0001001E
+        case .s1_15:   return 0x0001000F
+        case .s1_4:    return 0x00010004
+        case .s1_1:    return 0x0000000A // 1.0s
+        case .s2_0:    return 0x00000014 // 2.0s
+        case .bulb:    return 0xFFFFFFFF
+        }
+    }
+    
+    /// EV 曝光补偿转 PTP 编码
+    public static func evToPTP(_ ev: ExposureCompensationValue) -> Int16 {
+        switch ev {
+        case .minus3_0: return -3000
+        case .minus2_0: return -2000
+        case .minus1_0: return -1000
+        case .zero:     return 0
+        case .plus1_0:  return 1000
+        case .plus2_0:  return 2000
+        case .plus3_0:  return 3000
+        }
+    }
+}
