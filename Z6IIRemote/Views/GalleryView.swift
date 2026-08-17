@@ -105,23 +105,46 @@ struct GalleryView: View {
             } message: {
                 Text("确定要删除选中的 \(selectedItems.count) 张照片吗？此操作不可撤销。")
             }
+            .onAppear {
+                if viewModel.connectionState.isConnected && viewModel.galleryItems.isEmpty {
+                    Task {
+                        await viewModel.fetchGalleryItemsFromCamera()
+                    }
+                }
+            }
         }
     }
     
     // MARK: - 空状态
     private var emptyStateView: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 20) {
             Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: 56))
+                .font(.system(size: 64))
                 .foregroundStyle(.quaternary)
-            Text("暂无照片")
+            Text("媒体库暂无内容")
                 .font(.title3)
                 .fontWeight(.medium)
                 .foregroundColor(.secondary)
-            Text("连接相机后拍摄的照片将自动显示在这里")
+            Text("连接相机后点击下方按钮即可拉取 SD 卡中的照片")
                 .font(.subheadline)
                 .foregroundColor(.gray)
                 .multilineTextAlignment(.center)
+            
+            if viewModel.connectionState.isConnected {
+                Button {
+                    Task {
+                        await viewModel.fetchGalleryItemsFromCamera()
+                    }
+                } label: {
+                    Label("同步相机 SD 卡照片", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.headline)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 12)
+                        .background(Color.blue)
+                        .foregroundColor(.white)
+                        .cornerRadius(10)
+                }
+            }
         }
         .padding(40)
     }
@@ -210,10 +233,21 @@ struct GalleryView: View {
                     zoomingItem = item
                 } label: {
                     ZStack(alignment: .bottomTrailing) {
-                        Color.black
-                        Image(systemName: item.fileType.contains("RAW") ? "camera.aperture" : "photo.fill")
-                            .font(.system(size: 72))
-                            .foregroundColor(.white.opacity(0.3))
+                        if let thumb = item.thumbnail {
+                            Image(uiImage: thumb)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(maxWidth: .infinity, maxHeight: 300)
+                                .background(Color.black)
+                        } else {
+                            ZStack {
+                                Color.black
+                                Image(systemName: item.fileType.contains("RAW") ? "camera.aperture" : "photo.fill")
+                                    .font(.system(size: 72))
+                                    .foregroundColor(.white.opacity(0.3))
+                            }
+                            .frame(height: 280)
+                        }
                         
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -227,7 +261,6 @@ struct GalleryView: View {
                         .padding(12)
                         .foregroundColor(.cyan)
                     }
-                    .frame(height: 280)
                 }
                 
                 List {

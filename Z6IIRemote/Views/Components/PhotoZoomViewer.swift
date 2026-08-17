@@ -18,19 +18,20 @@ struct PhotoZoomViewer: View {
             // 图像与双指放大缩放区域
             GeometryReader { geo in
                 ZStack {
-                    Image(systemName: item.fileType.contains("RAW") ? "camera.aperture" : "photo.fill")
-                        .font(.system(size: 100))
-                        .foregroundColor(.white.opacity(0.15))
-                    
-                    VStack {
-                        Spacer()
-                        Text(item.filename)
-                            .font(.system(size: 28, weight: .bold, design: .monospaced))
-                            .foregroundColor(.white)
-                        Text("\(item.fileType) | \(item.aperture) | \(item.shutter) | \(item.iso)")
-                            .font(.subheadline)
-                            .foregroundColor(.cyan)
-                        Spacer()
+                    if let thumb = item.thumbnail {
+                        Image(uiImage: thumb)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(maxWidth: geo.size.width, maxHeight: geo.size.height)
+                    } else {
+                        VStack(spacing: 16) {
+                            Image(systemName: item.fileType.contains("RAW") ? "camera.aperture" : "photo.fill")
+                                .font(.system(size: 80))
+                                .foregroundColor(.white.opacity(0.2))
+                            Text(item.filename)
+                                .font(.system(size: 20, weight: .bold, design: .monospaced))
+                                .foregroundColor(.white)
+                        }
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)

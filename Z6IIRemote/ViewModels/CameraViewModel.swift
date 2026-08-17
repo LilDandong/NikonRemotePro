@@ -165,26 +165,36 @@ public class CameraViewModel: ObservableObject {
     
     /// 从相机 SD 卡拉取媒体文件列表与高清缩略图
     public func fetchGalleryItemsFromCamera() async {
-        guard connectionState.isConnected else { return }
+        guard connectionState.isConnected else {
+            showToast("请先连接相机")
+            return
+        }
+        showToast("正在读取 SD 卡照片列表...")
         do {
             let items = try await activeService.fetchStorageMediaItems()
             if !items.isEmpty {
-                self.galleryItems = items
+                await MainActor.run {
+                    self.galleryItems = items
+                }
                 showToast("已同步 SD 卡 \(items.count) 张照片")
                 
                 // 异步后台逐张拉取缩略图
-                for item in items.prefix(30) {
+                for item in items.prefix(50) {
                     if item.handle > 0 {
                         if let thumb = try? await activeService.fetchThumbnail(for: item.handle) {
-                            if let idx = self.galleryItems.firstIndex(where: { $0.id == item.id }) {
-                                self.galleryItems[idx].thumbnail = thumb
+                            await MainActor.run {
+                                if let idx = self.galleryItems.firstIndex(where: { $0.id == item.id }) {
+                                    self.galleryItems[idx].thumbnail = thumb
+                                }
                             }
                         }
                     }
                 }
+            } else {
+                showToast("未扫描到 SD 卡照片 (可能未插卡或卡内无照片)")
             }
         } catch {
-            print("读取 SD 卡媒体失败: \(error)")
+            showToast("读取 SD 卡失败: \(error.localizedDescription)")
         }
     }
     

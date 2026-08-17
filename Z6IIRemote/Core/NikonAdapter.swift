@@ -467,6 +467,7 @@ public class NikonSDKAdapter: CameraServiceProtocol {
                 guard let self = self, self.isFetchingLiveView else { break }
                 do {
                     if let frameData = try await self.ptpSession.requestLiveViewData(timeoutMs: 2000) {
+                        emptyCount = 0
                         frameCount += 1
                         if frameCount % 60 == 1 {
                             AppLogger.shared.log("LiveView 持续接收帧中 (当前帧字节数: \(frameData.count))", tag: "LiveView")
@@ -476,13 +477,27 @@ public class NikonSDKAdapter: CameraServiceProtocol {
                         try await Task.sleep(nanoseconds: 33_000_000)
                     } else {
                         emptyCount += 1
-                        if emptyCount % 10 == 1 {
+                        if emptyCount % 5 == 1 {
                             AppLogger.shared.log("LiveView 单帧拉取返回为空 (nil)，重试中...", tag: "LiveView", isError: true)
+                        }
+                        // 工业级自愈：连续 3 次拉取空帧，自动下发 0x9201 重新唤醒传感器 (对齐 libgphoto2 enable_liveview 机制)
+                        if emptyCount >= 3 {
+                            AppLogger.shared.log("LiveView 连续 3 次空帧，自动下发 StartLiveView(0x9201) 重新唤醒机身取景...", tag: "LiveView")
+                            emptyCount = 0
+                            try? await self.ptpSession.sendOperation(opCode: .nikonStartLiveView)
+                            try? await self.ptpSession.sendOperation(opCode: .nikonDeviceReady)
                         }
                         try await Task.sleep(nanoseconds: 100_000_000)
                     }
                 } catch {
                     AppLogger.shared.log("LiveView 单帧拉取异常: \(error)", tag: "LiveView", isError: true)
+                    emptyCount += 1
+                    if emptyCount >= 3 {
+                        AppLogger.shared.log("LiveView 连续异常，自动下发 StartLiveView(0x9201) 重新唤醒机身取景...", tag: "LiveView")
+                        emptyCount = 0
+                        try? await self.ptpSession.sendOperation(opCode: .nikonStartLiveView)
+                        try? await self.ptpSession.sendOperation(opCode: .nikonDeviceReady)
+                    }
                     try? await Task.sleep(nanoseconds: 200_000_000)
                 }
             }
