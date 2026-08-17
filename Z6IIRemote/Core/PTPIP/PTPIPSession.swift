@@ -407,7 +407,48 @@ public class PTPIPSession: ObservableObject {
         }
     }
     
-    /// 拉取一帧尼康 LiveView 数据 (Nikon 协议规范：0x9202 为 0 参数请求，由 Actor 串行排队)
+    /// 获取相机设备信息 (GetDeviceInfo 0x1001 - 解锁全部 Vendor 扩展指令与机型信息)
+    public func requestDeviceInfo() async throws -> Data? {
+        return try await commandActor.execute { [weak self] in
+            guard let self = self, let connection = self.commandConnection else { return nil }
+            
+            let tID = self.nextTransactionID()
+            let packet = PTPPacket.makeOperationRequest(opCode: .getDeviceInfo, transactionID: tID, params: [])
+            let sendData = packet.serialize()
+            
+            return try await withCheckedThrowingContinuation { continuation in
+                var responded = false
+                self.sessionQueue.asyncAfter(deadline: .now() + .seconds(2)) {
+                    if !responded {
+                        responded = true
+                        continuation.resume(returning: nil)
+                    }
+                }
+                
+                connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                    if let error = error {
+                        if !responded {
+                            responded = true
+                            continuation.resume(throwing: error)
+                        }
+                        return
+                    }
+                    self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
+                        if !responded {
+                            responded = true
+                            if let txError = txError {
+                                continuation.resume(throwing: txError)
+                            } else {
+                                continuation.resume(returning: data)
+                            }
+                        }
+                    }
+                }))
+            }
+        }
+    }
+    
+    /// 拉取一帧尼康 LiveView 数据 (自适应 0 参数与 1 参数)
     public func requestLiveViewData(timeoutMs: Int = 1000) async throws -> Data? {
         return try await commandActor.execute { [weak self] in
             guard let self = self, let connection = self.commandConnection else { return nil }

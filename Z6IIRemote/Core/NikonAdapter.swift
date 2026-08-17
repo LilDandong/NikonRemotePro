@@ -67,7 +67,15 @@ public class NikonSDKAdapter: CameraServiceProtocol {
             // 2. 打开 PTP Session (OpenSession OpCode 0x1002, SessionID = 1)
             try await ptpSession.sendOperation(opCode: .openSession, params: [1])
             
-            // 3. 启动防休眠心跳引擎 (每 15 秒保活)
+            // 3. 核心能力解锁：GetDeviceInfo (0x1001) 解锁相机全部 Vendor 扩展指令 (0x9201/0x9202)
+            if let devInfo = try? await ptpSession.requestDeviceInfo() {
+                AppLogger.shared.log("成功完成 GetDeviceInfo(0x1001) 握手并解锁相机全功能 (\(devInfo.count) 字节)", tag: "PTP")
+            }
+            
+            // 4. 发送机身就绪握手 (0x9207 nikonDeviceReady)
+            try? await ptpSession.sendOperation(opCode: .nikonDeviceReady)
+            
+            // 5. 启动防休眠心跳引擎 (每 15 秒保活)
             await heartbeatManager.start(session: ptpSession)
             
             // 4. 更新相机状态
