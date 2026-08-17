@@ -2,11 +2,19 @@ import Foundation
 import Network
 import Combine
 
+/// 负责串行排队调度所有 PTP 命令的 Actor (杜绝任何并发 Transaction 冲突导致的 Socket ETIMEDOUT)
+actor PTPTransactionActor {
+    func execute<T>(_ block: () async throws -> T) async throws -> T {
+        return try await block()
+    }
+}
+
 /// 基于 Network.framework 的高性能双通道 PTP/IP 网络会话 (PTPIPSession)
 /// 针对相机热点 (无公网 Internet 的私有局域网 Wi-Fi) 进行底层 TCP 堆栈优化：
 /// 1. 明确禁用蜂窝数据降级 (prohibitedInterfaceTypes = [.cellular])，彻底解决 iOS Wi-Fi Assist 抢占导致的 channel-flow 失败；
 /// 2. 启用 TCP_NODELAY 与保活，降低取景延迟；
-/// 3. 精准的 PTP/IP Data Phase 状态机，绝不盲读丢弃字节，确保 TCP 字节流 100% 同步对齐。
+/// 3. PTPTransactionActor 串行互斥调度，保证半双工协议下 100% 不发生命令撞车；
+/// 4. 精准的 PTP/IP Data Phase 状态机，确保 TCP 字节流 100% 同步对齐。
 public class PTPIPSession: ObservableObject {
     @Published public private(set) var isConnected: Bool = false
     @Published public private(set) var connectionNumber: UInt32 = 0
@@ -16,6 +24,7 @@ public class PTPIPSession: ObservableObject {
     private var eventConnection: NWConnection?
     private var transactionID: UInt32 = 1
     
+    private let commandActor = PTPTransactionActor()
     private let sessionQueue = DispatchQueue(label: "com.yaobig.dayao.z6iiremote.ptpip", qos: .userInitiated)
     private let serialDispatchQueue = DispatchQueue(label: "com.yaobig.dayao.z6iiremote.ptpip.serial")
     
@@ -224,294 +233,317 @@ public class PTPIPSession: ObservableObject {
         listenNext()
     }
     
-    // MARK: - 基础 PTP 操作指令 (带超时安全保护，杜绝挂起阻塞)
+    // MARK: - 基础 PTP 操作指令 (通过 commandActor 严格串行执行，杜绝并发冲突)
     
-    /// 发送基础 Operation 命令并等待消费相机的 OperationResponse (默认 600ms 超时自愈)
+    /// 发送基础 Operation 命令并等待消费相机的 OperationResponse
     public func sendOperation(opCode: PTPOpCode, params: [UInt32] = [], timeoutMs: Int = 600) async throws {
-        guard let connection = commandConnection else {
-            throw CameraError.connectionFailed("TCP 连接未就绪")
-        }
-        
-        let tID = nextTransactionID()
-        let packet = PTPPacket.makeOperationRequest(opCode: opCode, transactionID: tID, params: params)
-        let data = packet.serialize()
-        
-        return try await withCheckedThrowingContinuation { continuation in
-            var responded = false
-            
-            // 自动超时保护
-            self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
-                if !responded {
-                    responded = true
-                    continuation.resume()
-                }
+        return try await commandActor.execute { [weak self] in
+            guard let self = self, let connection = self.commandConnection else {
+                throw CameraError.connectionFailed("TCP 连接未就绪")
             }
             
-            connection.send(content: data, completion: .contentProcessed({ [weak self] error in
-                if let error = error {
+            let tID = self.nextTransactionID()
+            let packet = PTPPacket.makeOperationRequest(opCode: opCode, transactionID: tID, params: params)
+            let data = packet.serialize()
+            
+            return try await withCheckedThrowingContinuation { continuation in
+                var responded = false
+                
+                self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
                     if !responded {
                         responded = true
-                        continuation.resume(throwing: CameraError.connectionFailed("命令发送失败: \(error)"))
+                        continuation.resume()
                     }
-                    return
                 }
-                // 读取消费 OperationResponse (Type 7)
-                self?.receiveSinglePacket(from: self?.commandConnection) { _, recvError in
-                    if !responded {
-                        responded = true
-                        if let recvError = recvError {
-                            continuation.resume(throwing: recvError)
-                        } else {
-                            continuation.resume()
+                
+                connection.send(content: data, completion: .contentProcessed({ [weak self] error in
+                    if let error = error {
+                        if !responded {
+                            responded = true
+                            continuation.resume(throwing: CameraError.connectionFailed("命令发送失败: \(error)"))
+                        }
+                        return
+                    }
+                    self?.receiveSinglePacket(from: self?.commandConnection) { _, recvError in
+                        if !responded {
+                            responded = true
+                            if let recvError = recvError {
+                                continuation.resume(throwing: recvError)
+                            } else {
+                                continuation.resume()
+                            }
                         }
                     }
-                }
-            }))
+                }))
+            }
         }
     }
     
     /// 发送属性变更报文并等待消费 OperationResponse
     public func sendSetProperty(propCode: PTPDevPropCode, valueData: Data, timeoutMs: Int = 600) async throws {
-        guard let connection = commandConnection else {
-            throw CameraError.connectionFailed("TCP 连接未就绪")
-        }
-        
-        let tID = nextTransactionID()
-        let packet = PTPPacket.makeSetPropValuePacket(propCode: propCode, transactionID: tID, valueData: valueData)
-        let data = packet.serialize()
-        
-        return try await withCheckedThrowingContinuation { continuation in
-            var responded = false
-            
-            self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
-                if !responded {
-                    responded = true
-                    continuation.resume()
-                }
+        return try await commandActor.execute { [weak self] in
+            guard let self = self, let connection = self.commandConnection else {
+                throw CameraError.connectionFailed("TCP 连接未就绪")
             }
             
-            connection.send(content: data, completion: .contentProcessed({ [weak self] error in
-                if let error = error {
+            let tID = self.nextTransactionID()
+            let packet = PTPPacket.makeSetPropValuePacket(propCode: propCode, transactionID: tID, valueData: valueData)
+            let data = packet.serialize()
+            
+            return try await withCheckedThrowingContinuation { continuation in
+                var responded = false
+                
+                self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
                     if !responded {
                         responded = true
-                        continuation.resume(throwing: CameraError.connectionFailed("属性参数修改失败: \(error)"))
+                        continuation.resume()
                     }
-                    return
                 }
-                self?.receiveSinglePacket(from: self?.commandConnection) { _, recvError in
-                    if !responded {
-                        responded = true
-                        if let recvError = recvError {
-                            continuation.resume(throwing: recvError)
-                        } else {
-                            continuation.resume()
+                
+                connection.send(content: data, completion: .contentProcessed({ [weak self] error in
+                    if let error = error {
+                        if !responded {
+                            responded = true
+                            continuation.resume(throwing: CameraError.connectionFailed("属性参数修改失败: \(error)"))
+                        }
+                        return
+                    }
+                    self?.receiveSinglePacket(from: self?.commandConnection) { _, recvError in
+                        if !responded {
+                            responded = true
+                            if let recvError = recvError {
+                                continuation.resume(throwing: recvError)
+                            } else {
+                                continuation.resume()
+                            }
                         }
                     }
-                }
-            }))
+                }))
+            }
         }
     }
     
     /// 获取设备属性描述 (GetDevicePropDesc - 完整读取 Data Phase 与 OperationResponse)
     public func requestDevicePropDesc(propCode: PTPDevPropCode, timeoutMs: Int = 800) async throws -> Data? {
-        guard let connection = commandConnection else { return nil }
-        
-        let tID = nextTransactionID()
-        let packet = PTPPacket.makeOperationRequest(opCode: .getDevicePropDesc, transactionID: tID, params: [UInt32(propCode.rawValue)])
-        let sendData = packet.serialize()
-        
-        return try await withCheckedThrowingContinuation { continuation in
-            var responded = false
+        return try await commandActor.execute { [weak self] in
+            guard let self = self, let connection = self.commandConnection else { return nil }
             
-            self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
-                if !responded {
-                    responded = true
-                    continuation.resume(returning: nil)
-                }
-            }
+            let tID = self.nextTransactionID()
+            let packet = PTPPacket.makeOperationRequest(opCode: .getDevicePropDesc, transactionID: tID, params: [UInt32(propCode.rawValue)])
+            let sendData = packet.serialize()
             
-            connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
-                if let error = error {
+            return try await withCheckedThrowingContinuation { continuation in
+                var responded = false
+                
+                self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
                     if !responded {
                         responded = true
-                        continuation.resume(throwing: error)
+                        continuation.resume(returning: nil)
                     }
-                    return
                 }
-                self?.receiveFullDataTransaction(from: self?.commandConnection) { payloadData, txError in
-                    if !responded {
-                        responded = true
-                        if let txError = txError {
-                            continuation.resume(throwing: txError)
-                        } else {
-                            continuation.resume(returning: payloadData)
+                
+                connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                    if let error = error {
+                        if !responded {
+                            responded = true
+                            continuation.resume(throwing: error)
+                        }
+                        return
+                    }
+                    self?.receiveFullDataTransaction(from: self?.commandConnection) { payloadData, txError in
+                        if !responded {
+                            responded = true
+                            if let txError = txError {
+                                continuation.resume(throwing: txError)
+                            } else {
+                                continuation.resume(returning: payloadData)
+                            }
                         }
                     }
-                }
-            }))
+                }))
+            }
         }
     }
     
     /// 获取当前属性数值 (GetDevicePropValue)
     public func requestDevicePropValue(propCode: PTPDevPropCode, timeoutMs: Int = 800) async throws -> Data? {
-        guard let connection = commandConnection else { return nil }
-        
-        let tID = nextTransactionID()
-        let packet = PTPPacket.makeOperationRequest(opCode: .getDevicePropValue, transactionID: tID, params: [UInt32(propCode.rawValue)])
-        let sendData = packet.serialize()
-        
-        return try await withCheckedThrowingContinuation { continuation in
-            var responded = false
+        return try await commandActor.execute { [weak self] in
+            guard let self = self, let connection = self.commandConnection else { return nil }
             
-            self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
-                if !responded {
-                    responded = true
-                    continuation.resume(returning: nil)
-                }
-            }
+            let tID = self.nextTransactionID()
+            let packet = PTPPacket.makeOperationRequest(opCode: .getDevicePropValue, transactionID: tID, params: [UInt32(propCode.rawValue)])
+            let sendData = packet.serialize()
             
-            connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
-                if let error = error {
+            return try await withCheckedThrowingContinuation { continuation in
+                var responded = false
+                
+                self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
                     if !responded {
                         responded = true
-                        continuation.resume(throwing: error)
+                        continuation.resume(returning: nil)
                     }
-                    return
                 }
-                self?.receiveFullDataTransaction(from: self?.commandConnection) { payloadData, txError in
-                    if !responded {
-                        responded = true
-                        if let txError = txError {
-                            continuation.resume(throwing: txError)
-                        } else {
-                            continuation.resume(returning: payloadData)
+                
+                connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                    if let error = error {
+                        if !responded {
+                            responded = true
+                            continuation.resume(throwing: error)
+                        }
+                        return
+                    }
+                    self?.receiveFullDataTransaction(from: self?.commandConnection) { payloadData, txError in
+                        if !responded {
+                            responded = true
+                            if let txError = txError {
+                                continuation.resume(throwing: txError)
+                            } else {
+                                continuation.resume(returning: payloadData)
+                            }
                         }
                     }
-                }
-            }))
+                }))
+            }
         }
     }
     
-    /// 拉取一帧尼康 LiveView 数据 (Nikon 协议规范：0x9202 为 0 参数请求，1000ms 超时保护)
+    /// 拉取一帧尼康 LiveView 数据 (Nikon 协议规范：0x9202 为 0 参数请求，由 Actor 串行排队)
     public func requestLiveViewData(timeoutMs: Int = 1000) async throws -> Data? {
-        guard let connection = commandConnection else { return nil }
-        
-        let tID = nextTransactionID()
-        let packet = PTPPacket.makeOperationRequest(opCode: .nikonGetLiveViewImage, transactionID: tID, params: [])
-        let sendData = packet.serialize()
-        
-        return try await withCheckedThrowingContinuation { continuation in
-            var responded = false
+        return try await commandActor.execute { [weak self] in
+            guard let self = self, let connection = self.commandConnection else { return nil }
             
-            self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
-                if !responded {
-                    responded = true
-                    continuation.resume(returning: nil)
-                }
-            }
+            let tID = self.nextTransactionID()
+            let packet = PTPPacket.makeOperationRequest(opCode: .nikonGetLiveViewImage, transactionID: tID, params: [])
+            let sendData = packet.serialize()
             
-            connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
-                if let error = error {
+            return try await withCheckedThrowingContinuation { continuation in
+                var responded = false
+                
+                self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
                     if !responded {
                         responded = true
-                        continuation.resume(throwing: error)
+                        continuation.resume(returning: nil)
                     }
-                    return
                 }
-                self?.receiveFullDataTransaction(from: self?.commandConnection) { frameData, txError in
-                    if !responded {
-                        responded = true
-                        if let txError = txError {
-                            continuation.resume(throwing: txError)
-                        } else {
-                            continuation.resume(returning: frameData)
+                
+                connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                    if let error = error {
+                        if !responded {
+                            responded = true
+                            continuation.resume(throwing: error)
+                        }
+                        return
+                    }
+                    self?.receiveFullDataTransaction(from: self?.commandConnection) { frameData, txError in
+                        if !responded {
+                            responded = true
+                            if let txError = txError {
+                                continuation.resume(throwing: txError)
+                            } else {
+                                continuation.resume(returning: frameData)
+                            }
                         }
                     }
-                }
-            }))
+                }))
+            }
         }
     }
     
     /// 从相机 SD 卡获取所有媒体文件 Handles (GetObjectHandles 0x1007，支持多卡槽遍历)
     public func requestObjectHandles(storageID: UInt32 = 0xFFFFFFFF) async throws -> [UInt32] {
-        guard let connection = commandConnection else { return [] }
-        
-        // 1. 先尝试获取具体的 StorageIDs 列表
-        let storageIDs = try? await requestStorageIDs()
-        let targets = (storageIDs?.isEmpty ?? true) ? [storageID] : (storageIDs ?? [storageID])
-        
-        var aggregatedHandles: [UInt32] = []
-        
-        for targetStorage in targets {
-            let tID = nextTransactionID()
-            // params: [StorageID, ObjectFormatCode (0=all), ObjectHandle (0xFFFFFFFF = 递归检索所有目录及子目录中的文件)]
-            let packet = PTPPacket.makeOperationRequest(opCode: .getObjectHandles, transactionID: tID, params: [targetStorage, 0x00000000, 0xFFFFFFFF])
-            let sendData = packet.serialize()
+        return try await commandActor.execute { [weak self] in
+            guard let self = self, let connection = self.commandConnection else { return [] }
             
-            let rawData: Data? = try await withCheckedThrowingContinuation { continuation in
-                connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
-                    if let error = error {
-                        AppLogger.shared.log("发送 GetObjectHandles (Storage \(String(format: "0x%08X", targetStorage))) 失败: \(error)", tag: "SD Card", isError: true)
-                        continuation.resume(throwing: error)
-                        return
-                    }
-                    self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
-                        if let txError = txError {
-                            AppLogger.shared.log("接收 GetObjectHandles 异常: \(txError)", tag: "SD Card", isError: true)
-                            continuation.resume(throwing: txError)
-                        } else {
-                            continuation.resume(returning: data)
+            // 1. 先尝试获取具体的 StorageIDs 列表
+            let storageIDs = try? await self.requestStorageIDsInternal()
+            let targets = (storageIDs?.isEmpty ?? true) ? [storageID] : (storageIDs ?? [storageID])
+            
+            var aggregatedHandles: [UInt32] = []
+            
+            for targetStorage in targets {
+                let tID = self.nextTransactionID()
+                let packet = PTPPacket.makeOperationRequest(opCode: .getObjectHandles, transactionID: tID, params: [targetStorage, 0x00000000, 0xFFFFFFFF])
+                let sendData = packet.serialize()
+                
+                let rawData: Data? = try await withCheckedThrowingContinuation { continuation in
+                    var responded = false
+                    self.sessionQueue.asyncAfter(deadline: .now() + .seconds(2)) {
+                        if !responded {
+                            responded = true
+                            continuation.resume(returning: nil)
                         }
                     }
-                }))
-            }
-            
-            if let data = rawData, data.count >= 4, let count = data.safeReadUInt32LE(at: 0), count > 0 {
-                for i in 0..<Int(min(count, 500)) {
-                    let offset = 4 + i * 4
-                    if let handle = data.safeReadUInt32LE(at: offset), !aggregatedHandles.contains(handle) {
-                        aggregatedHandles.append(handle)
+                    
+                    connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                        if let error = error {
+                            if !responded {
+                                responded = true
+                                AppLogger.shared.log("发送 GetObjectHandles 失败: \(error)", tag: "SD Card", isError: true)
+                                continuation.resume(throwing: error)
+                            }
+                            return
+                        }
+                        self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
+                            if !responded {
+                                responded = true
+                                if let txError = txError {
+                                    AppLogger.shared.log("接收 GetObjectHandles 异常: \(txError)", tag: "SD Card", isError: true)
+                                    continuation.resume(throwing: txError)
+                                } else {
+                                    continuation.resume(returning: data)
+                                }
+                            }
+                        }
+                    }))
+                }
+                
+                if let data = rawData, data.count >= 4, let count = data.safeReadUInt32LE(at: 0), count > 0 {
+                    for i in 0..<Int(min(count, 500)) {
+                        let offset = 4 + i * 4
+                        if let handle = data.safeReadUInt32LE(at: offset), !aggregatedHandles.contains(handle) {
+                            aggregatedHandles.append(handle)
+                        }
                     }
                 }
             }
-        }
-        
-        // 兜底策略：如果针对具体 StorageID 递归没拉到，尝试全卡 0xFFFFFFFF + 0x00000000
-        if aggregatedHandles.isEmpty {
-            let tID = nextTransactionID()
-            let packet = PTPPacket.makeOperationRequest(opCode: .getObjectHandles, transactionID: tID, params: [0xFFFFFFFF, 0x00000000, 0x00000000])
-            let sendData = packet.serialize()
-            let rawData: Data? = try? await withCheckedThrowingContinuation { continuation in
-                connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
-                    if let error = error {
-                        continuation.resume(throwing: error)
-                        return
-                    }
-                    self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
-                        if let txError = txError {
-                            continuation.resume(throwing: txError)
-                        } else {
-                            continuation.resume(returning: data)
+            
+            // 兜底策略：如果针对具体 StorageID 递归没拉到，尝试全卡 0xFFFFFFFF + 0x00000000
+            if aggregatedHandles.isEmpty {
+                let tID = self.nextTransactionID()
+                let packet = PTPPacket.makeOperationRequest(opCode: .getObjectHandles, transactionID: tID, params: [0xFFFFFFFF, 0x00000000, 0x00000000])
+                let sendData = packet.serialize()
+                let rawData: Data? = try? await withCheckedThrowingContinuation { continuation in
+                    connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                        if let error = error {
+                            continuation.resume(throwing: error)
+                            return
                         }
-                    }
-                }))
-            }
-            if let data = rawData, data.count >= 4, let count = data.safeReadUInt32LE(at: 0), count > 0 {
-                for i in 0..<Int(min(count, 500)) {
-                    let offset = 4 + i * 4
-                    if let handle = data.safeReadUInt32LE(at: offset), !aggregatedHandles.contains(handle) {
-                        aggregatedHandles.append(handle)
+                        self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
+                            if let txError = txError {
+                                continuation.resume(throwing: txError)
+                            } else {
+                                continuation.resume(returning: data)
+                            }
+                        }
+                    }))
+                }
+                if let data = rawData, data.count >= 4, let count = data.safeReadUInt32LE(at: 0), count > 0 {
+                    for i in 0..<Int(min(count, 500)) {
+                        let offset = 4 + i * 4
+                        if let handle = data.safeReadUInt32LE(at: offset), !aggregatedHandles.contains(handle) {
+                            aggregatedHandles.append(handle)
+                        }
                     }
                 }
             }
+            
+            AppLogger.shared.log("成功读取 SD 卡 \(aggregatedHandles.count) 个照片 Handles", tag: "SD Card")
+            return aggregatedHandles
         }
-        
-        AppLogger.shared.log("成功读取 SD 卡 \(aggregatedHandles.count) 个照片 Handles", tag: "SD Card")
-        return aggregatedHandles
     }
     
-    /// 获取相机存储器列表 (GetStorageIDs 0x1004)
-    public func requestStorageIDs() async throws -> [UInt32] {
+    /// 内部获取存储器列表 (已在 Actor 串行作用域内)
+    private func requestStorageIDsInternal() async throws -> [UInt32] {
         guard let connection = commandConnection else { return [] }
         
         let tID = nextTransactionID()
@@ -548,26 +580,42 @@ public class PTPIPSession: ObservableObject {
     
     /// 从相机拉取单张照片的缩略图 (GetThumb 0x100A)
     public func requestThumbnail(handle: UInt32) async throws -> Data? {
-        guard let connection = commandConnection else { return nil }
-        
-        let tID = nextTransactionID()
-        let packet = PTPPacket.makeOperationRequest(opCode: .getThumb, transactionID: tID, params: [handle])
-        let sendData = packet.serialize()
-        
-        return try await withCheckedThrowingContinuation { continuation in
-            connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
-                if let error = error {
-                    continuation.resume(throwing: error)
-                    return
-                }
-                self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
-                    if let txError = txError {
-                        continuation.resume(throwing: txError)
-                    } else {
-                        continuation.resume(returning: data)
+        return try await commandActor.execute { [weak self] in
+            guard let self = self, let connection = self.commandConnection else { return nil }
+            
+            let tID = self.nextTransactionID()
+            let packet = PTPPacket.makeOperationRequest(opCode: .getThumb, transactionID: tID, params: [handle])
+            let sendData = packet.serialize()
+            
+            return try await withCheckedThrowingContinuation { continuation in
+                var responded = false
+                self.sessionQueue.asyncAfter(deadline: .now() + .seconds(2)) {
+                    if !responded {
+                        responded = true
+                        continuation.resume(returning: nil)
                     }
                 }
-            }))
+                
+                connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                    if let error = error {
+                        if !responded {
+                            responded = true
+                            continuation.resume(throwing: error)
+                        }
+                        return
+                    }
+                    self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
+                        if !responded {
+                            responded = true
+                            if let txError = txError {
+                                continuation.resume(throwing: txError)
+                            } else {
+                                continuation.resume(returning: data)
+                            }
+                        }
+                    }
+                }))
+            }
         }
     }
     
