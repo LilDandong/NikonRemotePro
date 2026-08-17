@@ -20,7 +20,7 @@ struct FullscreenMonitorView: View {
             GeometryReader { geo in
                 ZStack {
                     // 1. 真实视频帧
-                    if let frame = viewModel.liveViewDecoder.currentFrame {
+                    if let frame = viewModel.currentLiveViewFrame ?? viewModel.liveViewDecoder.currentFrame {
                         Image(uiImage: frame)
                             .resizable()
                             .aspectRatio(contentMode: .fit)

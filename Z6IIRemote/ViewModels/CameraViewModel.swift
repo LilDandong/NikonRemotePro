@@ -15,6 +15,7 @@ public class CameraViewModel: ObservableObject {
     @Published public var isFocusing: Bool = false
     @Published public var activeRecipe: NikonImagingRecipe? = nil
     @Published public var userCustomPresets: [ExposurePreset] = []
+    @Published public var currentLiveViewFrame: UIImage? = nil
     
     /// 当前镜头支持的可用光圈候选列表 (真机连线后由 PTP 动态下发，断线回退至全量)
     public var availableApertures: [String] {
@@ -52,6 +53,10 @@ public class CameraViewModel: ObservableObject {
                 let wasConnected = self.connectionState.isConnected
                 self.connectionState = state
                 
+                if !state.isConnected {
+                    self.currentLiveViewFrame = nil
+                }
+                
                 // 断线自动重连
                 if wasConnected && !state.isConnected, case .disconnected = state {
                     self.attemptAutoReconnect()
@@ -63,6 +68,13 @@ public class CameraViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
                 self?.cameraStatus = status
+            }
+            .store(in: &cancellables)
+            
+        activeService.liveViewDecoder.$currentFrame
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] frame in
+                self?.currentLiveViewFrame = frame
             }
             .store(in: &cancellables)
     }

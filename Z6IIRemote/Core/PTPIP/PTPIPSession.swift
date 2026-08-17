@@ -382,18 +382,23 @@ public class PTPIPSession: ObservableObject {
                 case .startDataPacket:
                     fetchNextPacket()
                     
-                case .dataPacket, .endDataPacket:
+                case .dataPacket:
                     if packet.payload.count > 4 {
-                        let actualPayload = packet.payload.subdata(in: 4..<packet.payload.count)
-                        accumulatedData.append(actualPayload)
+                        accumulatedData.append(packet.payload.subdata(in: 4..<packet.payload.count))
                     } else {
                         accumulatedData.append(packet.payload)
                     }
+                    fetchNextPacket()
                     
-                    if packet.type == .endDataPacket {
-                        fetchNextPacket()
+                case .endDataPacket:
+                    if packet.payload.count > 4 {
+                        accumulatedData.append(packet.payload.subdata(in: 4..<packet.payload.count))
                     } else {
-                        fetchNextPacket()
+                        accumulatedData.append(packet.payload)
+                    }
+                    // 消费随后的 OperationResponse (Type 7) 保持 TCP 缓冲区干净
+                    self.receiveSinglePacket(from: connection) { _, _ in
+                        completion(accumulatedData, nil)
                     }
                     
                 case .operationResponse:
