@@ -416,7 +416,7 @@ public class PTPIPSession: ObservableObject {
             let packet = PTPPacket.makeOperationRequest(opCode: .getDeviceInfo, transactionID: tID, params: [])
             let sendData = packet.serialize()
             
-            return try await withCheckedThrowingContinuation { continuation in
+            let rawData: Data? = try await withCheckedThrowingContinuation { continuation in
                 var responded = false
                 self.sessionQueue.asyncAfter(deadline: .now() + .seconds(2)) {
                     if !responded {
@@ -445,7 +445,33 @@ public class PTPIPSession: ObservableObject {
                     }
                 }))
             }
+            
+            if let data = rawData, data.count > 16 {
+                self.logDeviceInfoCapabilities(data: data)
+            }
+            
+            return rawData
         }
+    }
+    
+    /// 从 DeviceInfo 数据集提取并打印相机所支持的全部 Vendor OpCodes 与属性
+    private func logDeviceInfoCapabilities(data: Data) {
+        var vendorOps: [String] = []
+        var total = data.count
+        var idx = 0
+        
+        // 扫描数据中的 16 位 OpCode (0x9000 ~ 0x9FFF)
+        while idx + 2 <= total {
+            if let code = data.safeReadUInt16LE(at: idx), code >= 0x9000 && code <= 0x9FFF {
+                let hex = String(format: "0x%04X", code)
+                if !vendorOps.contains(hex) {
+                    vendorOps.append(hex)
+                }
+            }
+            idx += 2
+        }
+        
+        AppLogger.shared.log("相机支持的 Vendor 扩展指令: \(vendorOps.joined(separator: ", "))", tag: "PTP")
     }
     
     /// 拉取一帧尼康 LiveView 数据 (自适应 0 参数与 1 参数)
@@ -463,7 +489,6 @@ public class PTPIPSession: ObservableObject {
                 self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
                     if !responded {
                         responded = true
-                        AppLogger.shared.log("requestLiveViewData 超过 \(timeoutMs)ms 未收到相机数据包", tag: "LiveView", isError: true)
                         continuation.resume(returning: nil)
                     }
                 }

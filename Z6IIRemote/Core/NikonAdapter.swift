@@ -248,22 +248,20 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         cameraStatusSubject.send(status)
     }
     
-    /// 从相机实时拉取真实电池电量 (优先读取 Nikon 0xD1A2 精确百分比)
+    /// 从相机实时拉取真实电池电量 (过滤错误响应包)
     public func refreshCameraStatusProperties() async throws {
         guard connectionState.isConnected else { return }
         
         var status = cameraStatusSubject.value
         
-        // 1. 优先请求尼康专属精确百分比 (0xD1A2 / 0xD084)
-        var batteryData = try? await ptpSession.requestDevicePropValue(propCode: .nikonBatteryPercent)
-        if batteryData == nil {
-            batteryData = try? await ptpSession.requestDevicePropValue(propCode: .nikonBatteryStatus)
-        }
-        if batteryData == nil {
-            batteryData = try? await ptpSession.requestDevicePropValue(propCode: .batteryLevel)
+        // 1. 优先请求标准电池电量 (0x5001 BatteryLevel)
+        var batteryData = try? await ptpSession.requestDevicePropValue(propCode: .batteryLevel)
+        if batteryData == nil || batteryData?.count == 6 {
+            batteryData = try? await ptpSession.requestDevicePropValue(propCode: .nikonBatteryLevel)
         }
         
-        if let data = batteryData, !data.isEmpty {
+        // 有效电量数据一般为 1 或 2 字节（排除 6 字节的 OperationResponse 错误包）
+        if let data = batteryData, !data.isEmpty, data.count <= 4 {
             let rawVal = Int(data[data.startIndex])
             if rawVal > 0 && rawVal <= 100 {
                 status.batteryLevel = rawVal
