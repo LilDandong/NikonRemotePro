@@ -163,21 +163,43 @@ sequenceDiagram
 
 ## 7. 核心避坑指南与架构原则 (Crucial Pitfalls & Best Practices)
 
-### ⚠️ 铁律 1：必须通过 Swift Actor 实现命令串行互斥 (PTPTransactionActor)
+### 🚨 铁律 1（最致命）：EndDataPacket 之后必须继续读取 OperationResponse
+- **PTP/IP 完整事务链路**：`OperationRequest → [StartData → DataPacket* → EndData] → OperationResponse`
+- 收到 `EndDataPacket (Type 12)` 后，TCP 流中**紧接着还有一个 `OperationResponse (Type 7)`**；
+- 若在 EndData 处就 `completion(data, nil)` 返回，OperationResponse 将残留在 TCP 缓冲区；
+- **后果**：下一个请求读到的第一个包是上一个事务的残留 Response → **TCP 字节流永久错位**，全部后续请求（LiveView / 电量 / SD 卡）永远返回垃圾数据或 nil。
+
+### ⚠️ 铁律 2：sendOperation 必须用 receiveFullDataTransaction 而非 receiveSinglePacket
+- 尼康「激活型命令」（`0x9435 ChangeApplicationMode`、`0x9201 StartLiveView`）的响应可能包含完整 Data Phase 流（StartData→EndData→OperationResponse），不是简单的单包 OperationResponse；
+- 若用 `receiveSinglePacket` 只读了 StartData 就返回，后续包全部残留 → 流错位。
+
+### ⚠️ 铁律 3：必须通过 Swift Actor 实现命令串行互斥 (PTPTransactionActor)
 - **现象**：并发发送 `GetObjectHandles` 和 `LiveView 0x9428` 会在同一瞬间报错 `POSIXErrorCode(rawValue: 60): Operation timed out`；
 - **原因**：PTP Command 通道是严格的半双工单事务模型，禁止在当前 Transaction 未完成时发送下一个命令；
 - **解法**：在 `PTPIPSession` 中所有请求必须包裹在 `commandActor.execute { ... }` 中严格排队。
 
-### ⚠️ 铁律 2：切勿将 `0x9202` 与 `0x9203` 混淆
-- `0x9201` = **`StartLiveView` (开)**
-- `0x9202` = **`EndLiveView` (关)**（发送此指令相机会立刻切断取景流）
-- `0x9428` = **`GetLiveViewImageEx` (Z 系列专属取景拉取)**
-- `0x9203` = **`GetLiveViewImage` (传统取景拉取)**
+### ⚠️ 铁律 4：切勿在单个 Actor 执行块内连续发送两个 PTP 命令
+- 错误做法：先发 `0x9428` 等超时 → 再发 `0x9203`，在同一个 `commandActor.execute` 块内；
+- 如果 `0x9428` 超时但相机实际延迟返回了数据，第二个 `0x9203` 的请求会读到上一个 `0x9428` 的残留响应 → 流错位；
+- **正确做法**：一次 Actor 执行块只发一个命令，通过实例变量 `useLegacyLiveView` 记忆降级策略。
 
-### ⚠️ 铁律 3：必须在连接后发送 `GetDeviceInfo (0x1001)` 和 `ChangeApplicationMode (0x9435)`
+### ⚠️ 铁律 5：切勿将 `0x9202 EndLiveView` 与 `0x9205 ChangeAfArea` 混淆
+- `0x9202` = **`EndLiveView` (关闭取景流)**
+- `0x9205` = **`ChangeAfArea` (变更对焦区域中心, params: [X, Y])**
+- 曾出现 `sendAFPosition` 误用 `0x9202` 作为对焦指令的 BUG，导致每次触摸对焦都会关闭取景流。
+
+### ⚠️ 铁律 6：StartLiveView 后必须轮询 DeviceReady 确认就绪
+- `0x9201 StartLiveView` 是激活型命令，OK 响应只表示「相机已开始启动取景」，不代表已就绪；
+- 必须循环发送 `DeviceReady (0x90C7)` 轮询：
+  - 返回 `OK (0x2001)` = 取景传感器已就绪，可以开始拉取图像；
+  - 返回 `Device_Busy (0x2019)` = 仍在启动中，需要继续等待；
+- 建议间隔 300ms，最多轮询 8 次。
+
+### ⚠️ 铁律 7：必须在连接后发送 `GetDeviceInfo (0x1001)` 和 `ChangeApplicationMode (0x9435)`
 - 若跳过 `GetDeviceInfo`，相机固件处于受限保护状态（Restricted Mode），拒绝响应任何 `0x9xxx` Vendor 私有指令；
 - 若跳过 `0x9435 ApplicationMode`，相机不开放宿主取景控制。
 
-### ⚠️ 铁律 4：所有异步网络请求必须带有超时保护 (Timeout Race)
-- 尼康部分指令（如 `0x9201 StartLiveView`）在下发后通过 Event 通道广播就绪，不会在 Command 通道返回独立的 `Type 7` 响应包；
-- 必须使用 `sessionQueue.asyncAfter` 设置 600ms~1000ms 超时自愈，防止协程永久挂起死锁。
+### ⚠️ 铁律 8：所有异步网络请求必须带有超时保护 (Timeout Race)
+- 尼康部分指令在下发后可能不返回标准 OperationResponse（极端情况下的固件异常）；
+- 必须使用 `sessionQueue.asyncAfter` 设置 1200ms~2000ms 超时自愈，防止协程永久挂起死锁。
+
