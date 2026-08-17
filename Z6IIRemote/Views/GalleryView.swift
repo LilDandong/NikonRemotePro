@@ -3,6 +3,7 @@ import SwiftUI
 /// 媒体照片实体
 public struct CameraMediaItem: Identifiable, Hashable {
     public let id = UUID()
+    public var handle: UInt32 = 0
     public let filename: String
     public let fileType: String
     public let aperture: String
@@ -10,6 +11,7 @@ public struct CameraMediaItem: Identifiable, Hashable {
     public let shutter: String
     public let fileSize: String
     public let captureDate: Date
+    public var thumbnail: UIImage? = nil
     
     public var formattedDate: String {
         let formatter = DateFormatter()
@@ -134,6 +136,9 @@ struct GalleryView: View {
             }
             .padding(2)
         }
+        .refreshable {
+            await viewModel.fetchGalleryItemsFromCamera()
+        }
     }
     
     // MARK: - 缩略图单元格
@@ -144,10 +149,18 @@ struct GalleryView: View {
                     .fill(Color(UIColor.tertiarySystemBackground))
                     .aspectRatio(1, contentMode: .fit)
                 
-                Image(systemName: item.fileType.contains("RAW") ? "camera.aperture" : "photo")
-                    .font(.system(size: 28))
-                    .foregroundColor(.white.opacity(0.5))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let thumb = item.thumbnail {
+                    Image(uiImage: thumb)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                        .clipped()
+                } else {
+                    Image(systemName: item.fileType.contains("RAW") ? "camera.aperture" : "photo")
+                        .font(.system(size: 28))
+                        .foregroundColor(.white.opacity(0.5))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
                 
                 // 文件类型标签
                 Text(item.fileType.contains("RAW") ? "RAW" : "JPG")

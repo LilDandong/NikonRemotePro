@@ -17,13 +17,13 @@ public class LiveViewStreamDecoder: ObservableObject {
     
     /// 从 PTP Payload 数据包中剥离并解码 JPEG 图像
     public func decodeFrame(from payloadData: Data) {
-        guard payloadData.count > 64 else { return }
+        guard payloadData.count > 32 else { return }
         
         decodeQueue.async { [weak self] in
             guard let self = self else { return }
             
-            // 方案 1：如果数据本身就是标准 JPEG 格式 (以 0xFF 0xD8 开头)，直接解码
-            if payloadData[0] == 0xFF && payloadData[1] == 0xD8 {
+            // 1. 方案 A：直接就是标准 JPEG (0xFF 0xD8 开头)
+            if payloadData.count >= 2 && payloadData[payloadData.startIndex] == 0xFF && payloadData[payloadData.startIndex + 1] == 0xD8 {
                 if let image = UIImage(data: payloadData) {
                     DispatchQueue.main.async {
                         self.currentFrame = image
@@ -33,24 +33,21 @@ public class LiveViewStreamDecoder: ObservableObject {
                 }
             }
             
-            // 方案 2：尼康带头元数据结构 (前 64~512 字节为对焦与缩放数据)
-            // 查找 JPEG 开始魔数 0xFF 0xD8 (SOI)
-            var jpegStartIndex: Int? = nil
+            // 2. 方案 B：尼康前导头元数据 (对焦框/曝光/缩放等)，扫描 JPEG 魔数 0xFF 0xD8 (SOI)
             let total = payloadData.count
+            var jpegStartIndex: Int? = nil
+            let searchLimit = min(total - 1, 8192)
             
-            payloadData.withUnsafeBytes { ptr in
-                guard let base = ptr.bindMemory(to: UInt8.self).baseAddress else { return }
-                let searchLimit = min(1024, total - 1)
-                for i in 0..<searchLimit {
-                    if base[i] == 0xFF && base[i + 1] == 0xD8 {
-                        jpegStartIndex = i
-                        break
-                    }
+            let start = payloadData.startIndex
+            for i in 0..<searchLimit {
+                if payloadData[start + i] == 0xFF && payloadData[start + i + 1] == 0xD8 {
+                    jpegStartIndex = start + i
+                    break
                 }
             }
             
-            if let start = jpegStartIndex {
-                let jpegData = payloadData.subdata(in: start..<total)
+            if let jpegStart = jpegStartIndex {
+                let jpegData = payloadData.subdata(in: jpegStart..<payloadData.endIndex)
                 if let image = UIImage(data: jpegData) {
                     DispatchQueue.main.async {
                         self.currentFrame = image

@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Combine
 
 /// 相机错误类型
@@ -74,6 +75,12 @@ public protocol CameraServiceProtocol: AnyObject {
     
     /// 刷新镜头物理属性与支持列表 (焦距、光圈范围等)
     func refreshLensProperties() async throws
+    
+    /// 从相机 SD 卡拉取媒体文件列表
+    func fetchStorageMediaItems() async throws -> [CameraMediaItem]
+    
+    /// 从相机拉取单张照片的缩略图
+    func fetchThumbnail(for handle: UInt32) async throws -> UIImage?
     
     /// LiveView 图像流解码器
     var liveViewDecoder: LiveViewStreamDecoder { get }

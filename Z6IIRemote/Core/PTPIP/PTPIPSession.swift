@@ -329,12 +329,12 @@ public class PTPIPSession: ObservableObject {
         }
     }
     
-    /// 拉取一帧尼康 LiveView 数据并消费关联响应
+    /// 拉取一帧尼康 LiveView 数据 (Nikon 协议规范：0x9202 为 0 参数请求)
     public func requestLiveViewData() async throws -> Data? {
         guard let connection = commandConnection else { return nil }
         
         let tID = nextTransactionID()
-        let packet = PTPPacket.makeOperationRequest(opCode: .nikonGetLiveViewImage, transactionID: tID, params: [0])
+        let packet = PTPPacket.makeOperationRequest(opCode: .nikonGetLiveViewImage, transactionID: tID, params: [])
         let sendData = packet.serialize()
         
         return try await withCheckedThrowingContinuation { continuation in
@@ -348,6 +348,69 @@ public class PTPIPSession: ObservableObject {
                         continuation.resume(throwing: txError)
                     } else {
                         continuation.resume(returning: frameData)
+                    }
+                }
+            }))
+        }
+    }
+    
+    /// 从相机 SD 卡获取所有媒体文件 Handles (GetObjectHandles 0x1007)
+    public func requestObjectHandles(storageID: UInt32 = 0xFFFFFFFF) async throws -> [UInt32] {
+        guard let connection = commandConnection else { return [] }
+        
+        let tID = nextTransactionID()
+        // params: [StorageID, ObjectFormatCode (0=all), ObjectHandle (0=root)]
+        let packet = PTPPacket.makeOperationRequest(opCode: .getObjectHandles, transactionID: tID, params: [storageID, 0x00000000, 0x00000000])
+        let sendData = packet.serialize()
+        
+        let rawData: Data? = try await withCheckedThrowingContinuation { continuation in
+            connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                if let error = error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
+                    if let txError = txError {
+                        continuation.resume(throwing: txError)
+                    } else {
+                        continuation.resume(returning: data)
+                    }
+                }
+            }))
+        }
+        
+        guard let data = rawData, data.count >= 4 else { return [] }
+        // 解析 PTP Array: 4 字节元素个数，随后每个元素为 4 字节 Handle (UINT32)
+        guard let count = data.safeReadUInt32LE(at: 0), count > 0 else { return [] }
+        var handles: [UInt32] = []
+        for i in 0..<Int(min(count, 500)) { // 保护最多解析前 500 张
+            let offset = 4 + i * 4
+            if let handle = data.safeReadUInt32LE(at: offset) {
+                handles.append(handle)
+            }
+        }
+        return handles
+    }
+    
+    /// 从相机拉取单张照片的缩略图 (GetThumb 0x100A)
+    public func requestThumbnail(handle: UInt32) async throws -> Data? {
+        guard let connection = commandConnection else { return nil }
+        
+        let tID = nextTransactionID()
+        let packet = PTPPacket.makeOperationRequest(opCode: .getThumb, transactionID: tID, params: [handle])
+        let sendData = packet.serialize()
+        
+        return try await withCheckedThrowingContinuation { continuation in
+            connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                if let error = error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
+                    if let txError = txError {
+                        continuation.resume(throwing: txError)
+                    } else {
+                        continuation.resume(returning: data)
                     }
                 }
             }))

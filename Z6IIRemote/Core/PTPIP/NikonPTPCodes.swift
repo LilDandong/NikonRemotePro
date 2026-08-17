@@ -26,6 +26,7 @@ public enum PTPOpCode: UInt16 {
     case getObjectHandles = 0x1007
     case getObjectInfo = 0x1008
     case getObject = 0x1009
+    case getThumb = 0x100A
     case getDevicePropDesc = 0x1014
     case getDevicePropValue = 0x1015
     case setDevicePropValue = 0x1016

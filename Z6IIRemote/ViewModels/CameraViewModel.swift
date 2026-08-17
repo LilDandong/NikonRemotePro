@@ -146,6 +146,11 @@ public class CameraViewModel: ObservableObject {
                 try await activeService.connect(to: device)
                 HapticsManager.shared.playSuccess()
                 showToast("已连接 \(device.name)")
+                // 连线后异步拉取相机 SD 卡已有照片列表
+                Task {
+                    try? await Task.sleep(nanoseconds: 800_000_000)
+                    await self.fetchGalleryItemsFromCamera()
+                }
             } catch {
                 HapticsManager.shared.playError()
                 self.errorMessage = error.localizedDescription
@@ -160,6 +165,31 @@ public class CameraViewModel: ObservableObject {
         Task {
             await activeService.disconnect()
             showToast("已断开连接")
+        }
+    }
+    
+    /// 从相机 SD 卡拉取媒体文件列表与高清缩略图
+    public func fetchGalleryItemsFromCamera() async {
+        guard connectionState.isConnected else { return }
+        do {
+            let items = try await activeService.fetchStorageMediaItems()
+            if !items.isEmpty {
+                self.galleryItems = items
+                showToast("已同步 SD 卡 \(items.count) 张照片")
+                
+                // 异步后台逐张拉取缩略图
+                for item in items.prefix(30) {
+                    if item.handle > 0 {
+                        if let thumb = try? await activeService.fetchThumbnail(for: item.handle) {
+                            if let idx = self.galleryItems.firstIndex(where: { $0.id == item.id }) {
+                                self.galleryItems[idx].thumbnail = thumb
+                            }
+                        }
+                    }
+                }
+            }
+        } catch {
+            print("读取 SD 卡媒体失败: \(error)")
         }
     }
     
