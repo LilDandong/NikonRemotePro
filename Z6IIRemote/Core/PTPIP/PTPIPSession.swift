@@ -368,8 +368,8 @@ public class PTPIPSession: ObservableObject {
         
         for targetStorage in targets {
             let tID = nextTransactionID()
-            // params: [StorageID, ObjectFormatCode (0=all), ObjectHandle (0=root)]
-            let packet = PTPPacket.makeOperationRequest(opCode: .getObjectHandles, transactionID: tID, params: [targetStorage, 0x00000000, 0x00000000])
+            // params: [StorageID, ObjectFormatCode (0=all), ObjectHandle (0xFFFFFFFF = 递归检索所有目录及子目录中的文件)]
+            let packet = PTPPacket.makeOperationRequest(opCode: .getObjectHandles, transactionID: tID, params: [targetStorage, 0x00000000, 0xFFFFFFFF])
             let sendData = packet.serialize()
             
             let rawData: Data? = try await withCheckedThrowingContinuation { continuation in
@@ -390,6 +390,36 @@ public class PTPIPSession: ObservableObject {
                 }))
             }
             
+            if let data = rawData, data.count >= 4, let count = data.safeReadUInt32LE(at: 0), count > 0 {
+                for i in 0..<Int(min(count, 500)) {
+                    let offset = 4 + i * 4
+                    if let handle = data.safeReadUInt32LE(at: offset), !aggregatedHandles.contains(handle) {
+                        aggregatedHandles.append(handle)
+                    }
+                }
+            }
+        }
+        
+        // 兜底策略：如果针对具体 StorageID 递归没拉到，尝试全卡 0xFFFFFFFF + 0x00000000
+        if aggregatedHandles.isEmpty {
+            let tID = nextTransactionID()
+            let packet = PTPPacket.makeOperationRequest(opCode: .getObjectHandles, transactionID: tID, params: [0xFFFFFFFF, 0x00000000, 0x00000000])
+            let sendData = packet.serialize()
+            let rawData: Data? = try? await withCheckedThrowingContinuation { continuation in
+                connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                    if let error = error {
+                        continuation.resume(throwing: error)
+                        return
+                    }
+                    self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
+                        if let txError = txError {
+                            continuation.resume(throwing: txError)
+                        } else {
+                            continuation.resume(returning: data)
+                        }
+                    }
+                }))
+            }
             if let data = rawData, data.count >= 4, let count = data.safeReadUInt32LE(at: 0), count > 0 {
                 for i in 0..<Int(min(count, 500)) {
                     let offset = 4 + i * 4
