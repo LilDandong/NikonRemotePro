@@ -67,13 +67,13 @@ public class NikonSDKAdapter: CameraServiceProtocol {
             // 2. 打开 PTP Session (OpenSession OpCode 0x1002, SessionID = 1)
             try await ptpSession.sendOperation(opCode: .openSession, params: [1])
             
-            // 3. 核心能力解锁：GetDeviceInfo (0x1001) 解锁相机全部 Vendor 扩展指令 (0x9201/0x9202)
+            // 3. 核心能力解锁：GetDeviceInfo (0x1001) 解锁相机全部 Vendor 扩展指令
             if let devInfo = try? await ptpSession.requestDeviceInfo() {
                 AppLogger.shared.log("成功完成 GetDeviceInfo(0x1001) 握手并解锁相机全功能 (\(devInfo.count) 字节)", tag: "PTP")
             }
             
-            // 4. 发送机身就绪握手 (0x9207 nikonDeviceReady)
-            try? await ptpSession.sendOperation(opCode: .nikonDeviceReady)
+            // 4. 激活应用程序控制模式 (0x9435 ChangeApplicationMode = 1, 6.2.2.6)
+            try? await ptpSession.sendOperation(opCode: .nikonChangeApplicationMode, params: [1])
             
             // 5. 启动防休眠心跳引擎 (每 15 秒保活)
             await heartbeatManager.start(session: ptpSession)
@@ -328,6 +328,8 @@ public class NikonSDKAdapter: CameraServiceProtocol {
             do {
                 try await ptpSession.sendOperation(opCode: .nikonStartLiveView)
                 AppLogger.shared.log("已下发 nikonStartLiveView (0x9201) 指令", tag: "LiveView")
+                // 依照尼康规范调用 0x90C8 CheckEvent 确认激活就绪
+                try? await ptpSession.sendOperation(opCode: .nikonCheckEvent)
             } catch {
                 AppLogger.shared.log("nikonStartLiveView 下发失败: \(error)", tag: "LiveView", isError: true)
                 throw error

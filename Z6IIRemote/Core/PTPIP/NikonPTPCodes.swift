@@ -33,13 +33,17 @@ public enum PTPOpCode: UInt16 {
     case setDevicePropValue = 0x1016
     case initiateCapture = 0x100E
     
-    // Nikon 专属 Vendor 拓展 OpCode (严格对照 libgphoto2/camlibs/ptp2/ptp.h)
+    // Nikon 专属 Vendor 拓展 OpCode (严格对照 Nikon Z Remote SDK v2.00 规范)
     case nikonGetPreviewImg = 0x9200
-    case nikonStartLiveView = 0x9201     // 开启取景
-    case nikonEndLiveView = 0x9202       // 关闭取景
-    case nikonGetLiveViewImage = 0x9203  // 拉取单帧图像 (no params, data in)
-    case nikonDeviceReady = 0x9207
-    case nikonCheckEvent = 0x90C7
+    case nikonStartLiveView = 0x9201           // 开启取景 (6.2.2.26)
+    case nikonEndLiveView = 0x9202             // 关闭取景 (6.2.2.27)
+    case nikonGetLiveViewImage = 0x9203        // 传统取景图像 (6.2.2.28)
+    case nikonGetLiveViewImageEx = 0x9428      // Z 系列微单官方推荐取景图像流 (6.2.2.29)
+    case nikonGetLiveViewCompressedSize = 0x9423
+    case nikonInitiateCaptureRecInMedia = 0x9207
+    case nikonCheckEvent = 0x90C8              // 检查激活命令状态 (DeviceReady)
+    case nikonChangeApplicationMode = 0x9435   // 激活应用控制模式 (6.2.2.6)
+    case nikonDeviceReady = 0x90C7
 }
 
 /// PTP 设备属性代码 (Device Property Codes)

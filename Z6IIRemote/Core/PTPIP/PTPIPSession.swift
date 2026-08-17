@@ -474,16 +474,17 @@ public class PTPIPSession: ObservableObject {
         AppLogger.shared.log("相机支持的 Vendor 扩展指令: \(vendorOps.joined(separator: ", "))", tag: "PTP")
     }
     
-    /// 拉取一帧尼康 LiveView 数据 (自适应 0 参数与 1 参数)
+    /// 拉取一帧尼康 LiveView 数据 (优先使用尼康 Z 系列原厂 0x9428 GetLiveViewImageEx，自动回退 0x9203)
     public func requestLiveViewData(timeoutMs: Int = 1000) async throws -> Data? {
         return try await commandActor.execute { [weak self] in
             guard let self = self, let connection = self.commandConnection else { return nil }
             
+            // 1. 优先使用 Z 系列专属 0x9428 GetLiveViewImageEx
             let tID = self.nextTransactionID()
-            let packet = PTPPacket.makeOperationRequest(opCode: .nikonGetLiveViewImage, transactionID: tID, params: [])
+            let packet = PTPPacket.makeOperationRequest(opCode: .nikonGetLiveViewImageEx, transactionID: tID, params: [])
             let sendData = packet.serialize()
             
-            return try await withCheckedThrowingContinuation { continuation in
+            let frameEx: Data? = try await withCheckedThrowingContinuation { continuation in
                 var responded = false
                 
                 self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
@@ -513,6 +514,46 @@ public class PTPIPSession: ObservableObject {
                     }
                 }))
             }
+            
+            if let data = frameEx, data.count > 32 {
+                return data
+            }
+            
+            // 2. 兜底策略：如果 0x9428 返回空，尝试 0x9203 GetLiveViewImage
+            let fallbackTID = self.nextTransactionID()
+            let fallbackPacket = PTPPacket.makeOperationRequest(opCode: .nikonGetLiveViewImage, transactionID: fallbackTID, params: [])
+            let fallbackSendData = fallbackPacket.serialize()
+            
+            let frameFallback: Data? = try? await withCheckedThrowingContinuation { continuation in
+                var responded = false
+                self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
+                    if !responded {
+                        responded = true
+                        continuation.resume(returning: nil)
+                    }
+                }
+                connection.send(content: fallbackSendData, completion: .contentProcessed({ [weak self] error in
+                    if let error = error {
+                        if !responded {
+                            responded = true
+                            continuation.resume(throwing: error)
+                        }
+                        return
+                    }
+                    self?.receiveFullDataTransaction(from: self?.commandConnection) { frameData, txError in
+                        if !responded {
+                            responded = true
+                            if let txError = txError {
+                                continuation.resume(throwing: txError)
+                            } else {
+                                continuation.resume(returning: frameData)
+                            }
+                        }
+                    }
+                }))
+            }
+            
+            return frameFallback
         }
     }
     
