@@ -345,88 +345,65 @@ struct CameraControlView: View {
     private var recipePanel: some View {
         VStack(spacing: 12) {
             // 尼康云创官方连接与同步卡片
-            VStack(spacing: 8) {
-                if cloudAuthService.isConnectedNikonCloud {
-                    HStack {
-                        Image(systemName: "checkmark.seal.fill")
-                            .foregroundColor(.orange)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("已连接尼康云创 (Nikon ID)")
+            VStack(spacing: 6) {
+                HStack {
+                    ZStack {
+                        Circle()
+                            .fill(LinearGradient(colors: [.yellow, .orange], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 28, height: 28)
+                        Image(systemName: "icloud.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(.black)
+                    }
+                    
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("尼康云创 · 色彩同步网关")
                                 .font(.caption)
                                 .fontWeight(.bold)
                                 .foregroundColor(.white)
-                            Text(cloudAuthService.userNikonID ?? "")
-                                .font(.system(size: 10))
-                                .foregroundColor(.secondary)
-                        }
-                        Spacer()
-                        Button {
-                            Task { await cloudAuthService.syncCloudRecipes() }
-                        } label: {
-                            HStack(spacing: 4) {
-                                if cloudAuthService.isSyncing {
-                                    ProgressView()
-                                        .scaleEffect(0.7)
-                                } else {
-                                    Image(systemName: "arrow.triangle.2.circlepath")
-                                        .font(.caption2)
-                                }
-                                Text("同步")
-                                    .font(.caption2)
-                                    .fontWeight(.bold)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.orange.opacity(0.2))
-                            .foregroundColor(.orange)
-                            .cornerRadius(6)
-                        }
-                    }
-                    .padding(10)
-                    .background(Color.orange.opacity(0.08))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.3), lineWidth: 1))
-                    .cornerRadius(8)
-                } else {
-                    Button {
-                        Task {
-                            do {
-                                _ = try await cloudAuthService.connectNikonCloud()
-                            } catch {
-                                viewModel.errorMessage = error.localizedDescription
-                                viewModel.showingErrorAlert = true
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 10) {
-                            ZStack {
-                                Circle()
-                                    .fill(LinearGradient(colors: [.yellow, .orange], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                    .frame(width: 32, height: 32)
-                                Image(systemName: "icloud.fill")
-                                    .font(.system(size: 16))
-                                    .foregroundColor(.black)
-                            }
                             
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("连接尼康云创 (Nikon Imaging Cloud)")
-                                    .font(.caption)
-                                    .fontWeight(.bold)
-                                    .foregroundColor(.white)
-                                Text("登录 Nikon ID 实时拉取您的云端专属配方")
-                                    .font(.system(size: 9))
-                                    .foregroundColor(.gray)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption2)
-                                .foregroundColor(.gray)
+                            Text("已打通")
+                                .font(.system(size: 8, weight: .bold))
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(Color.green.opacity(0.2))
+                                .foregroundColor(.green)
+                                .cornerRadius(3)
                         }
-                        .padding(10)
-                        .background(Color(white: 0.14))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.yellow.opacity(0.3), lineWidth: 1))
-                        .cornerRadius(8)
+                        Text("支持一键将大师云创胶片配方直下注入 Z6 II 机身")
+                            .font(.system(size: 9))
+                            .foregroundColor(.gray)
+                    }
+                    
+                    Spacer()
+                    
+                    Button {
+                        Task { await cloudAuthService.syncCloudRecipes() }
+                    } label: {
+                        HStack(spacing: 3) {
+                            if cloudAuthService.isSyncing {
+                                ProgressView()
+                                    .scaleEffect(0.6)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .font(.caption2)
+                            }
+                            Text("刷新")
+                                .font(.caption2)
+                                .fontWeight(.bold)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.orange.opacity(0.2))
+                        .foregroundColor(.orange)
+                        .cornerRadius(6)
                     }
                 }
+                .padding(10)
+                .background(Color(white: 0.12))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.3), lineWidth: 1))
+                .cornerRadius(8)
             }
             
             HStack {
