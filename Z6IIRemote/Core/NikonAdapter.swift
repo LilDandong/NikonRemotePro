@@ -124,7 +124,7 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         // 1. 拍照期间安全暂停 LiveView 高频拉取，防止与曝光写卡过程发生 Socket 数据错位
         let wasLiveViewActive = self.isFetchingLiveView
         self.isFetchingLiveView = false
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        try? await Task.sleep(nanoseconds: 250_000_000)
         
         AppLogger.shared.log("正在触发尼康拍照释放指令 (0x9207 InitiateCaptureRecInMedia)...", tag: "Capture")
         
@@ -157,10 +157,16 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         }
         cameraStatusSubject.send(status)
         
-        // 4. 拍摄完成，恢复 LiveView 实时取景轮询
+        // 4. 拍摄完成：依照 libgphoto2 工业标准，拍摄会导致机身退出取景模式，
+        // 必须重新调用 toggleLiveView(true) 重新下发 StartLiveView(0x9201) 唤醒传感器
         if wasLiveViewActive {
-            self.isFetchingLiveView = true
-            startLiveViewStreamPolling()
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            do {
+                try await self.toggleLiveView(true)
+                AppLogger.shared.log("拍摄完成，已成功恢复 LiveView 取景流", tag: "Capture")
+            } catch {
+                AppLogger.shared.log("拍摄后恢复 LiveView 失败: \(error)", tag: "Capture", isError: true)
+            }
         }
         
         return true
