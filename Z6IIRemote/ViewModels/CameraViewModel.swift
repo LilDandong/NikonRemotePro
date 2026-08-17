@@ -112,7 +112,77 @@ public class CameraViewModel: ObservableObject {
         }
     }
     
-    // MARK: - 拍摄控制
+    // MARK: - 拍摄与录像控制
+    
+    private var movieTimer: Timer?
+    
+    public var formattedRecordingTime: String {
+        let totalSeconds = cameraStatus.recordingSeconds
+        let hours = totalSeconds / 3600
+        let minutes = (totalSeconds % 3600) / 60
+        let seconds = totalSeconds % 60
+        return String(format: "%02d:%02d:%02d", hours, minutes, seconds)
+    }
+    
+    /// 触发拍照或切换视频录制
+    public func handlePrimaryCaptureAction() {
+        if cameraStatus.captureMode == .movie {
+            toggleMovieRecording()
+        } else {
+            triggerShutter()
+        }
+    }
+    
+    /// 切换视频录像开始/停止
+    public func toggleMovieRecording() {
+        HapticsManager.shared.playShutterImpact()
+        var status = cameraStatus
+        
+        if status.isRecordingVideo {
+            // 停止录像
+            status.isRecordingVideo = false
+            movieTimer?.invalidate()
+            movieTimer = nil
+            self.cameraStatus = status
+            
+            // 记录视频到图库
+            let videoNumber = galleryItems.count + 1
+            let durationStr = formattedRecordingTime
+            let newItem = CameraMediaItem(
+                filename: String(format: "MOV_%04d.MOV", videoNumber),
+                fileType: "Apple ProRes / N-RAW",
+                aperture: cameraStatus.currentAperture.rawValue,
+                iso: cameraStatus.currentISO.rawValue,
+                shutter: cameraStatus.currentShutterSpeed.rawValue,
+                fileSize: "\(max(120, status.recordingSeconds * 35)) MB",
+                captureDate: Date()
+            )
+            galleryItems.insert(newItem, at: 0)
+            showToast("视频录制完成 (\(durationStr))")
+            HapticsManager.shared.playSuccess()
+            
+            // 重置录制秒数
+            var resetStatus = cameraStatus
+            resetStatus.recordingSeconds = 0
+            self.cameraStatus = resetStatus
+        } else {
+            // 开始录像
+            status.isRecordingVideo = true
+            status.recordingSeconds = 0
+            self.cameraStatus = status
+            showToast("开始视频录制...")
+            
+            // 启动秒数计时器
+            movieTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self = self, self.cameraStatus.isRecordingVideo else { return }
+                    var s = self.cameraStatus
+                    s.recordingSeconds += 1
+                    self.cameraStatus = s
+                }
+            }
+        }
+    }
     
     public func triggerShutter() {
         HapticsManager.shared.playShutterImpact()

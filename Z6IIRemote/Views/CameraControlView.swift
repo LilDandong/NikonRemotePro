@@ -168,15 +168,32 @@ struct CameraControlView: View {
                     .stroke(Color.green, lineWidth: 1.5)
                     .frame(width: 44, height: 44)
                 
-                // 直方图
-                if showHistogram {
-                    VStack {
-                        HStack {
-                            Spacer()
+                // 直方图与 REC 录像计时指示
+                VStack {
+                    HStack {
+                        if viewModel.cameraStatus.isRecordingVideo {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(Color.red)
+                                    .frame(width: 8, height: 8)
+                                Text("REC \(viewModel.formattedRecordingTime)")
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .foregroundColor(.white)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.red.opacity(0.8))
+                            .cornerRadius(4)
+                            .padding(6)
+                        }
+                        
+                        Spacer()
+                        
+                        if showHistogram {
                             HistogramView().padding(6)
                         }
-                        Spacer()
                     }
+                    Spacer()
                 }
                 
                 // 底部曝光参数浮标
@@ -418,10 +435,10 @@ struct CameraControlView: View {
                 .foregroundColor(.cyan)
             }
             
-            // 快门
+            // 快门 / 录像按钮
             Button {
                 if viewModel.connectionState.isConnected {
-                    viewModel.triggerShutter()
+                    viewModel.handlePrimaryCaptureAction()
                 } else {
                     viewModel.errorMessage = "请先在「连接」页面连接相机"
                     viewModel.showingErrorAlert = true
@@ -431,14 +448,29 @@ struct CameraControlView: View {
                     Circle()
                         .stroke(Color.gray.opacity(0.5), lineWidth: 3)
                         .frame(width: 70, height: 70)
-                    Circle()
-                        .fill(viewModel.cameraStatus.captureMode == .movie ? Color.red : Color.white)
-                        .frame(width: 58, height: 58)
+                    
                     if viewModel.cameraStatus.captureMode == .movie {
-                        RoundedRectangle(cornerRadius: 4)
+                        if viewModel.cameraStatus.isRecordingVideo {
+                            // 录像中：显示红色方块停止按钮
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(Color.red)
+                                .frame(width: 32, height: 32)
+                        } else {
+                            // 未录像：显示红底白圆心
+                            Circle()
+                                .fill(Color.red)
+                                .frame(width: 58, height: 58)
+                            Circle()
+                                .fill(Color.white)
+                                .frame(width: 22, height: 22)
+                        }
+                    } else {
+                        // 拍照模式：经典白快门
+                        Circle()
                             .fill(Color.white)
-                            .frame(width: 20, height: 20)
+                            .frame(width: 58, height: 58)
                     }
+                    
                     if viewModel.cameraStatus.isCapturing {
                         ProgressView()
                             .progressViewStyle(CircularProgressViewStyle(tint: .black))
@@ -446,8 +478,8 @@ struct CameraControlView: View {
                 }
             }
             .opacity(viewModel.connectionState.isConnected ? 1.0 : 0.35)
-            .scaleEffect(viewModel.cameraStatus.isCapturing ? 0.92 : 1.0)
-            .animation(.easeInOut(duration: 0.1), value: viewModel.cameraStatus.isCapturing)
+            .scaleEffect(viewModel.cameraStatus.isCapturing || viewModel.cameraStatus.isRecordingVideo ? 0.95 : 1.0)
+            .animation(.easeInOut(duration: 0.15), value: viewModel.cameraStatus.isRecordingVideo)
             
             Button {
                 showIntervalometer = true
