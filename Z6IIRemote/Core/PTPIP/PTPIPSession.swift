@@ -157,6 +157,60 @@ public class PTPIPSession: ObservableObject {
         }
     }
     
+    /// 获取设备属性描述 (GetDevicePropDesc - 包含支持的光圈枚举列表等)
+    public func requestDevicePropDesc(propCode: PTPDevPropCode) async throws -> Data? {
+        guard isConnected, let connection = commandConnection else { return nil }
+        
+        let tID = nextTransactionID()
+        let packet = PTPPacket.makeOperationRequest(opCode: .getDevicePropDesc, transactionID: tID, params: [UInt32(propCode.rawValue)])
+        let sendData = packet.serialize()
+        
+        return try await withCheckedThrowingContinuation { continuation in
+            connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                if let error = error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                self?.receivePacket { recvPacket, recvError in
+                    if let recvError = recvError {
+                        continuation.resume(throwing: recvError)
+                    } else if let recvPacket = recvPacket {
+                        continuation.resume(returning: recvPacket.payload)
+                    } else {
+                        continuation.resume(returning: nil)
+                    }
+                }
+            }))
+        }
+    }
+    
+    /// 获取当前属性数值 (GetDevicePropValue)
+    public func requestDevicePropValue(propCode: PTPDevPropCode) async throws -> Data? {
+        guard isConnected, let connection = commandConnection else { return nil }
+        
+        let tID = nextTransactionID()
+        let packet = PTPPacket.makeOperationRequest(opCode: .getDevicePropValue, transactionID: tID, params: [UInt32(propCode.rawValue)])
+        let sendData = packet.serialize()
+        
+        return try await withCheckedThrowingContinuation { continuation in
+            connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                if let error = error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                self?.receivePacket { recvPacket, recvError in
+                    if let recvError = recvError {
+                        continuation.resume(throwing: recvError)
+                    } else if let recvPacket = recvPacket {
+                        continuation.resume(returning: recvPacket.payload)
+                    } else {
+                        continuation.resume(returning: nil)
+                    }
+                }
+            }))
+        }
+    }
+    
     /// 拉取一帧尼康 LiveView 数据
     public func requestLiveViewData() async throws -> Data? {
         guard isConnected, let connection = commandConnection else { return nil }

@@ -75,6 +75,11 @@ public class NikonSDKAdapter: CameraServiceProtocol {
             status.batteryLevel = 92
             status.sdCardInserted = true
             cameraStatusSubject.send(status)
+            
+            // 5. 自动获取挂载镜头的动态光圈列表与焦距
+            Task {
+                try? await self.refreshLensProperties()
+            }
         } catch {
             connectionStateSubject.send(.error(message: error.localizedDescription))
             throw error
@@ -177,6 +182,76 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         var status = cameraStatusSubject.value
         status.currentFocusMode = mode
         cameraStatusSubject.send(status)
+    }
+    
+    public func setDriveMode(_ mode: DriveModeValue) async throws {
+        guard connectionState.isConnected else { return }
+        let ptpValue = NikonPTPValueConverter.driveModeToPTP(mode)
+        
+        var valData = Data()
+        var ptpValLE = ptpValue.littleEndian
+        valData.append(Data(bytes: &ptpValLE, count: 2))
+        
+        try await ptpSession.sendSetProperty(propCode: .driveMode, valueData: valData)
+        
+        var status = cameraStatusSubject.value
+        status.currentDriveMode = mode
+        cameraStatusSubject.send(status)
+    }
+    
+    /// 从相机实时获取镜头支持的光圈候选列表、当前焦距与型号
+    public func refreshLensProperties() async throws {
+        guard connectionState.isConnected else { return }
+        
+        var lens = cameraStatusSubject.value.currentLens
+        
+        // 1. 请求光圈属性描述 (GetDevicePropDesc 0x5007)
+        if let apertureDescData = try? await ptpSession.requestDevicePropDesc(propCode: .aperture) {
+            // 解析 PTP DevicePropDesc 报文结构中的 Enum 表 (FormFlag == 0x02)
+            // 报文结构: PropCode(2B) + DataType(2B) + GetSet(1B) + Default(2B) + Current(2B) + FormFlag(1B) + Count(2B) + Values(2B * N)
+            if apertureDescData.count >= 12 {
+                let parsedApertures = parsePTPEnumValues(from: apertureDescData)
+                if !parsedApertures.isEmpty {
+                    lens.supportedApertures = parsedApertures
+                    if let first = parsedApertures.first { lens.maxAperture = first }
+                    if let last = parsedApertures.last { lens.minAperture = last }
+                }
+            }
+        }
+        
+        // 2. 请求实时焦距 (GetDevicePropValue 0x5008)
+        if let focalData = try? await ptpSession.requestDevicePropValue(propCode: .focalLength) {
+            if focalData.count >= 4 {
+                let rawFocal = focalData.withUnsafeBytes { $0.load(fromByteOffset: 0, as: UInt32.self).littleEndian }
+                lens.currentFocalLength = NikonPTPValueConverter.ptpToFocalLengthString(rawFocal)
+            }
+        }
+        
+        var status = cameraStatusSubject.value
+        status.currentLens = lens
+        cameraStatusSubject.send(status)
+    }
+    
+    /// 解析 PTP 属性描述包中的枚举数组
+    private func parsePTPEnumValues(from data: Data) -> [String] {
+        // 安全查找并提取 2 字节无符号整数序列
+        var apertures: [String] = []
+        let totalCount = data.count
+        guard totalCount >= 14 else { return [] }
+        
+        // 尝试从第 10 字节开始寻找 Count (UINT16)
+        let numValues = Int(data.withUnsafeBytes { $0.load(fromByteOffset: 10, as: UInt16.self).littleEndian })
+        if numValues > 0 && numValues < 60 && (12 + numValues * 2) <= totalCount {
+            for i in 0..<numValues {
+                let offset = 12 + i * 2
+                let rawVal = data.withUnsafeBytes { $0.load(fromByteOffset: offset, as: UInt16.self).littleEndian }
+                let label = NikonPTPValueConverter.ptpToApertureString(rawVal)
+                if !apertures.contains(label) {
+                    apertures.append(label)
+                }
+            }
+        }
+        return apertures
     }
     
     public func setAFPoint(x: Float, y: Float) async throws {

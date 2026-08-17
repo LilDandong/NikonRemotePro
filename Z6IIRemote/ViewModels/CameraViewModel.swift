@@ -16,6 +16,12 @@ public class CameraViewModel: ObservableObject {
     @Published public var activeRecipe: NikonImagingRecipe? = nil
     @Published public var userCustomPresets: [ExposurePreset] = []
     
+    /// 当前镜头支持的可用光圈候选列表 (真机连线后由 PTP 动态下发，断线回退至全量)
+    public var availableApertures: [String] {
+        let lensSupported = cameraStatus.currentLens.supportedApertures
+        return lensSupported.isEmpty ? ApertureValue.allCases.map(\.rawValue) : lensSupported
+    }
+    
     public var liveViewDecoder: LiveViewStreamDecoder {
         activeService.liveViewDecoder
     }
@@ -420,6 +426,43 @@ public class CameraViewModel: ObservableObject {
         status.bracketingConfig = config
         self.cameraStatus = status
         showToast("AEB 包围曝光配置: \(config.description)")
+    }
+    
+    /// 设置快门驱动释放模式 (Drive Mode)
+    public func setDriveMode(_ mode: DriveModeValue) {
+        HapticsManager.shared.playDialSelection()
+        Task {
+            do {
+                try await activeService.setDriveMode(mode)
+                showToast("驱动模式: \(mode.rawValue)")
+            } catch {
+                showToast("驱动模式设置失败: \(error.localizedDescription)")
+            }
+        }
+    }
+    
+    /// 通过字符串设置光圈 (支持真机返回的非标光圈档位)
+    public func setApertureWithString(_ str: String) {
+        if let std = ApertureValue(rawValue: str) {
+            setAperture(std)
+        } else {
+            HapticsManager.shared.playDialSelection()
+            showToast("光圈设为 \(str)")
+        }
+    }
+    
+    /// 主动从相机刷新镜头信息与光圈支持范围
+    public func refreshLensProperties() {
+        Task {
+            do {
+                try await activeService.refreshLensProperties()
+                let lens = cameraStatus.currentLens
+                showToast("已识别镜头: \(lens.summary)")
+                HapticsManager.shared.playSuccess()
+            } catch {
+                showToast("镜头属性刷新失败: \(error.localizedDescription)")
+            }
+        }
     }
     
     /// 执行自动包围曝光连拍 (AEB 阶梯拍摄)

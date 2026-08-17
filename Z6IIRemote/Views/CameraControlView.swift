@@ -260,9 +260,9 @@ struct CameraControlView: View {
                     )
                 }
                 
-                // 直方图与 REC 录像计时指示
+                // 直方图与 REC 录像计时指示 + 镜头信息胶囊
                 VStack {
-                    HStack {
+                    HStack(spacing: 6) {
                         if viewModel.cameraStatus.isRecordingVideo {
                             HStack(spacing: 6) {
                                 Circle()
@@ -277,6 +277,24 @@ struct CameraControlView: View {
                             .background(Color.red.opacity(0.8))
                             .cornerRadius(4)
                             .padding(6)
+                        } else {
+                            // 镜头信息胶囊 (点击主动刷新镜头参数)
+                            Button {
+                                viewModel.refreshLensProperties()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "camera.aperture")
+                                        .font(.system(size: 9))
+                                    Text("\(viewModel.cameraStatus.currentLens.name) · \(viewModel.cameraStatus.currentLens.currentFocalLength)")
+                                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(.ultraThinMaterial)
+                                .foregroundColor(.white)
+                                .cornerRadius(4)
+                                .padding(6)
+                            }
                         }
                         
                         Spacer()
@@ -296,6 +314,8 @@ struct CameraControlView: View {
                         paramBadge(viewModel.cameraStatus.currentShutterSpeed.rawValue, color: .cyan)
                         paramBadge(viewModel.cameraStatus.currentISO.rawValue, color: .yellow)
                         paramBadge(viewModel.cameraStatus.currentEV.rawValue, color: .green)
+                        paramBadge(viewModel.cameraStatus.currentDriveMode.shortLabel, isIcon: false, color: .purple)
+                        paramBadge(viewModel.cameraStatus.currentLens.currentFocalLength, isIcon: false, color: .blue)
                         
                         Spacer()
                         
@@ -448,8 +468,8 @@ struct CameraControlView: View {
                 if let v = ISOMode(rawValue: $0) { viewModel.setISO(v) }
             }
             
-            dialRow("光圈 (F-Number)", value: viewModel.cameraStatus.currentAperture.rawValue, items: ApertureValue.allCases.map(\.rawValue)) {
-                if let v = ApertureValue(rawValue: $0) { viewModel.setAperture(v) }
+            dialRow("光圈 (F-Number)", value: viewModel.cameraStatus.currentAperture.rawValue, items: viewModel.availableApertures) {
+                viewModel.setApertureWithString($0)
             }
             
             dialRow("快门速度", value: viewModel.cameraStatus.currentShutterSpeed.rawValue, items: ShutterSpeedValue.allCases.map(\.rawValue), customAction: {
@@ -468,9 +488,14 @@ struct CameraControlView: View {
         }
     }
     
-    // MARK: - 高级控制面板 (AEB 包围曝光 / HDR / 白平衡 / 测光)
+    // MARK: - 高级控制面板 (快门驱动模式 / AEB 包围曝光 / HDR / 白平衡 / 测光)
     private var advancedPanel: some View {
         VStack(spacing: 12) {
+            // 快门驱动释放模式转盘
+            dialRow("快门驱动模式 (Drive Mode)", value: viewModel.cameraStatus.currentDriveMode.rawValue, items: DriveModeValue.allCases.map(\.rawValue)) {
+                if let v = DriveModeValue(rawValue: $0) { viewModel.setDriveMode(v) }
+            }
+            
             // 自动包围曝光 (AEB) 卡片
             VStack(alignment: .leading, spacing: 8) {
                 HStack {

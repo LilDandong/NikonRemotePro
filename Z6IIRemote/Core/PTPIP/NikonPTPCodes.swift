@@ -43,9 +43,17 @@ public enum PTPDevPropCode: UInt16 {
     case iso = 0x5001
     case batteryLevel = 0x5002
     case aperture = 0x5007
+    case focalLength = 0x5008
+    case focusDistance = 0x5009
+    case focusMode = 0x500A
     case shutterSpeed = 0x500D
     case exposureCompensation = 0x5010
-    case focusMode = 0x500A
+    case driveMode = 0x5013
+    
+    // Nikon Vendor 专属属性
+    case nikonLensID = 0xD01F
+    case nikonMaxApertureAtMinFocal = 0xD020
+    case nikonMaxApertureAtMaxFocal = 0xD021
 }
 
 /// PTP 属性值转换辅助
@@ -82,6 +90,26 @@ public struct NikonPTPValueConverter {
         }
     }
     
+    /// PTP 光圈原始数值 (F-Number * 100) 转人类可读字符串 (如 280 -> "f/2.8")
+    public static func ptpToApertureString(_ ptpValue: UInt16) -> String {
+        let val = Double(ptpValue) / 100.0
+        if val.truncatingRemainder(dividingBy: 1.0) == 0 {
+            return String(format: "f/%.0f", val)
+        } else {
+            return String(format: "f/%.1f", val)
+        }
+    }
+    
+    /// PTP 焦距原始数值 (mm * 100) 转人类可读字符串 (如 5000 -> "50mm")
+    public static func ptpToFocalLengthString(_ ptpValue: UInt32) -> String {
+        let mm = Double(ptpValue) / 100.0
+        if mm.truncatingRemainder(dividingBy: 1.0) == 0 {
+            return String(format: "%.0fmm", mm)
+        } else {
+            return String(format: "%.1fmm", mm)
+        }
+    }
+    
     /// 快门速度转 PTP 编码 (四字节 APEX / 倒数格式)
     public static func shutterSpeedToPTP(_ speed: ShutterSpeedValue) -> UInt32 {
         switch speed {
@@ -112,6 +140,19 @@ public struct NikonPTPValueConverter {
         case .plus1_0:  return 1000
         case .plus2_0:  return 2000
         case .plus3_0:  return 3000
+        }
+    }
+    
+    /// 快门释放驱动模式转 PTP 代码
+    public static func driveModeToPTP(_ mode: DriveModeValue) -> UInt16 {
+        switch mode {
+        case .single: return 0x0001
+        case .continuousLow: return 0x0002
+        case .continuousHigh: return 0x0003
+        case .continuousExtended: return 0x0004
+        case .selfTimer2s: return 0x8001
+        case .selfTimer10s: return 0x8002
+        case .quiet: return 0x8004
         }
     }
 }

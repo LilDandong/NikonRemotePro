@@ -69,6 +69,12 @@ public protocol CameraServiceProtocol: AnyObject {
     /// 点按设置对焦点 (0.0~1.0 比例坐标)
     func setAFPoint(x: Float, y: Float) async throws
     
+    /// 设置快门驱动释放模式
+    func setDriveMode(_ mode: DriveModeValue) async throws
+    
+    /// 刷新镜头物理属性与支持列表 (焦距、光圈范围等)
+    func refreshLensProperties() async throws
+    
     /// LiveView 图像流解码器
     var liveViewDecoder: LiveViewStreamDecoder { get }
 }

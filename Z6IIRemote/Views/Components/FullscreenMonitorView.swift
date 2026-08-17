@@ -111,6 +111,19 @@ struct FullscreenMonitorView: View {
                             .font(.system(size: 13, weight: .bold, design: .monospaced))
                             .foregroundColor(.white)
                         
+                        // 镜头型号与焦距
+                        HStack(spacing: 4) {
+                            Image(systemName: "camera.aperture")
+                                .font(.system(size: 10))
+                            Text("\(viewModel.cameraStatus.currentLens.name) · \(viewModel.cameraStatus.currentLens.currentFocalLength)")
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.white.opacity(0.15))
+                        .foregroundColor(.white)
+                        .cornerRadius(4)
+                        
                         // 电池
                         Label("\(viewModel.cameraStatus.batteryLevel)%", systemImage: "battery.75")
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
@@ -197,11 +210,13 @@ struct FullscreenMonitorView: View {
                     
                     HStack(spacing: 0) {
                         // 左侧曝光参数胶囊
-                        HStack(spacing: 10) {
+                        HStack(spacing: 8) {
                             monitorBadge(viewModel.cameraStatus.currentAperture.rawValue, color: .orange)
                             monitorBadge(viewModel.cameraStatus.currentShutterSpeed.rawValue, color: .cyan)
                             monitorBadge(viewModel.cameraStatus.currentISO.rawValue, color: .yellow)
                             monitorBadge(viewModel.cameraStatus.currentEV.rawValue, color: .green)
+                            monitorBadge(viewModel.cameraStatus.currentDriveMode.shortLabel, color: .purple)
+                            monitorBadge(viewModel.cameraStatus.currentLens.currentFocalLength, color: .blue)
                         }
                         .padding(.leading, 20)
                         

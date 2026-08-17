@@ -225,6 +225,74 @@ public struct BracketingConfig: Identifiable, Codable, Hashable {
     }
 }
 
+/// 快门驱动/释放模式 (Drive / Release Mode)
+public enum DriveModeValue: String, CaseIterable, Identifiable, Codable {
+    case single = "单张拍摄 (S)"
+    case continuousLow = "低速连拍 (CL 1~5fps)"
+    case continuousHigh = "高速连拍 (CH 12fps)"
+    case continuousExtended = "高速连拍拓展 (CH+ 14fps)"
+    case selfTimer2s = "自拍定时 (2 秒)"
+    case selfTimer10s = "自拍定时 (10 秒)"
+    case quiet = "静音快门 (Q)"
+    
+    public var id: String { rawValue }
+    public var icon: String {
+        switch self {
+        case .single: return "camera"
+        case .continuousLow: return "square.stack.3d.down.right"
+        case .continuousHigh: return "bolt.square.stack"
+        case .continuousExtended: return "bolt.square.stack.fill"
+        case .selfTimer2s: return "timer"
+        case .selfTimer10s: return "timer"
+        case .quiet: return "speaker.slash"
+        }
+    }
+    public var shortLabel: String {
+        switch self {
+        case .single: return "S"
+        case .continuousLow: return "CL"
+        case .continuousHigh: return "CH"
+        case .continuousExtended: return "CH+"
+        case .selfTimer2s: return "2s"
+        case .selfTimer10s: return "10s"
+        case .quiet: return "Q"
+        }
+    }
+}
+
+/// 镜头物理状态与支持特性 (LensInfoModel)
+public struct LensInfoModel: Codable, Hashable {
+    public var name: String                  // 镜头型号，如 "NIKKOR Z 24-70mm f/2.8 S"
+    public var currentFocalLength: String     // 实时焦距，如 "50mm"
+    public var focalLengthRange: String       // 焦段范围，如 "24-70mm"
+    public var maxAperture: String            // 最大可用光圈，如 "f/2.8"
+    public var minAperture: String            // 最小可用光圈，如 "f/22"
+    public var supportedApertures: [String]   // 当前焦段下镜头支持的全部动态光圈列表
+    public var focusDistance: String          // 对焦距离指示，如 "1.5m", "∞"
+    
+    public init(
+        name: String = "NIKKOR Z 24-70mm f/2.8 S",
+        currentFocalLength: String = "50mm",
+        focalLengthRange: String = "24-70mm",
+        maxAperture: String = "f/2.8",
+        minAperture: String = "f/22",
+        supportedApertures: [String] = ["f/2.8", "f/3.2", "f/3.5", "f/4.0", "f/4.5", "f/5.0", "f/5.6", "f/6.3", "f/7.1", "f/8.0", "f/9.0", "f/10", "f/11", "f/13", "f/14", "f/16", "f/18", "f/20", "f/22"],
+        focusDistance: String = "1.8m"
+    ) {
+        self.name = name
+        self.currentFocalLength = currentFocalLength
+        self.focalLengthRange = focalLengthRange
+        self.maxAperture = maxAperture
+        self.minAperture = minAperture
+        self.supportedApertures = supportedApertures
+        self.focusDistance = focusDistance
+    }
+    
+    public var summary: String {
+        "\(name) @ \(currentFocalLength)"
+    }
+}
+
 /// 相机状态聚合模型 (CameraStatusModel)
 public struct CameraStatusModel: Codable {
     public var batteryLevel: Int
@@ -241,6 +309,8 @@ public struct CameraStatusModel: Codable {
     public var currentWhiteBalance: WhiteBalanceValue
     public var currentMeteringMode: MeteringModeValue
     public var currentHDRMode: HDRModeValue
+    public var currentDriveMode: DriveModeValue
+    public var currentLens: LensInfoModel
     public var bracketingConfig: BracketingConfig
     
     public var selectedCameraModel: NikonCameraModel
@@ -263,6 +333,8 @@ public struct CameraStatusModel: Codable {
         currentWhiteBalance: WhiteBalanceValue = .auto,
         currentMeteringMode: MeteringModeValue = .matrix,
         currentHDRMode: HDRModeValue = .off,
+        currentDriveMode: DriveModeValue = .single,
+        currentLens: LensInfoModel = LensInfoModel(),
         bracketingConfig: BracketingConfig = BracketingConfig(numberOfShots: 3, evStep: 1.0),
         selectedCameraModel: NikonCameraModel = CameraModelRegistry.defaultModel,
         captureMode: CaptureMode = .photo,
@@ -283,6 +355,8 @@ public struct CameraStatusModel: Codable {
         self.currentWhiteBalance = currentWhiteBalance
         self.currentMeteringMode = currentMeteringMode
         self.currentHDRMode = currentHDRMode
+        self.currentDriveMode = currentDriveMode
+        self.currentLens = currentLens
         self.bracketingConfig = bracketingConfig
         self.selectedCameraModel = selectedCameraModel
         self.captureMode = captureMode
