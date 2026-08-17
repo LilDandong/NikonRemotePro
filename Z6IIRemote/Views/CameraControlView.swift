@@ -10,34 +10,57 @@ struct CameraControlView: View {
     
     enum ControlTab: String, CaseIterable, Identifiable {
         case exposure = "曝光"
+        case preset = "预设"
         case focus = "对焦"
-        case settings = "配置"
         var id: String { rawValue }
     }
     
     var body: some View {
         NavigationView {
-            VStack(spacing: 0) {
-                // 顶栏状态 HUD
-                statusHUD
-                
-                // 取景框
-                liveViewArea
+            ZStack {
+                VStack(spacing: 0) {
+                    statusHUD
+                    
+                    ZStack {
+                        liveViewArea
+                        
+                        // 快门白闪动画
+                        if viewModel.showShutterFlash {
+                            Color.white
+                                .ignoresSafeArea()
+                                .transition(.opacity)
+                        }
+                    }
                     .frame(maxHeight: 260)
+                    
+                    modeToolbar
+                    
+                    parameterPanel
+                    
+                    Spacer(minLength: 0)
+                    
+                    shutterBar
+                        .padding(.bottom, 4)
+                }
                 
-                // 模式工具栏
-                modeToolbar
-                
-                // 参数面板
-                parameterPanel
-                
-                Spacer(minLength: 0)
-                
-                // 底部快门按钮
-                shutterBar
-                    .padding(.bottom, 4)
+                // Toast 浮动提示
+                if let toast = viewModel.toastMessage {
+                    VStack {
+                        Spacer()
+                        Text(toast)
+                            .font(.caption)
+                            .fontWeight(.medium)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(.ultraThinMaterial)
+                            .cornerRadius(20)
+                            .padding(.bottom, 100)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    .animation(.spring(), value: viewModel.toastMessage)
+                }
             }
-            .background(Color(UIColor.systemGroupedBackground))
+            .background(Color.black)
             .navigationTitle(viewModel.cameraStatus.selectedCameraModel.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -65,53 +88,50 @@ struct CameraControlView: View {
                     }
                 }
             }
+            .alert("提示", isPresented: $viewModel.showingErrorAlert) {
+                Button("确定", role: .cancel) {}
+            } message: {
+                Text(viewModel.errorMessage ?? "")
+            }
         }
     }
     
     // MARK: - 连接指示器
     private var connectionIndicator: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 5) {
             Circle()
                 .fill(viewModel.connectionState.isConnected ? Color.green : Color.red)
-                .frame(width: 8, height: 8)
+                .frame(width: 7, height: 7)
             Text(viewModel.connectionState.isConnected ? "已连接" : "离线")
-                .font(.caption2)
+                .font(.system(size: 10))
                 .foregroundColor(.secondary)
         }
     }
     
     // MARK: - 状态 HUD
     private var statusHUD: some View {
-        HStack(spacing: 16) {
-            // 电池
+        HStack(spacing: 14) {
             Label("\(viewModel.cameraStatus.batteryLevel)%", systemImage: batteryIcon)
-                .font(.caption2)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .foregroundColor(viewModel.cameraStatus.batteryLevel > 20 ? .green : .red)
             
-            // 存储
             Label("\(viewModel.cameraStatus.remainingShots)", systemImage: "sdcard")
-                .font(.caption2)
-                .foregroundColor(.blue)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundColor(.cyan)
             
             Spacer()
             
-            // 拍摄模式
             Text(viewModel.cameraStatus.captureMode.rawValue)
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(viewModel.cameraStatus.captureMode == .movie ? Color.red.opacity(0.15) : Color.blue.opacity(0.12))
-                .foregroundColor(viewModel.cameraStatus.captureMode == .movie ? .red : .blue)
+                .background(viewModel.cameraStatus.captureMode == .movie ? Color.red.opacity(0.25) : Color.blue.opacity(0.2))
+                .foregroundColor(viewModel.cameraStatus.captureMode == .movie ? .red : .cyan)
                 .cornerRadius(4)
-            
-            // 视频规格
-            Text(viewModel.cameraStatus.selectedCameraModel.maxVideoResolution)
-                .font(.system(size: 9, design: .monospaced))
-                .foregroundColor(.secondary)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .background(Color(UIColor.secondarySystemGroupedBackground))
+        .padding(.vertical, 7)
+        .background(Color(white: 0.1))
     }
     
     private var batteryIcon: String {
@@ -128,7 +148,6 @@ struct CameraControlView: View {
             Color.black
             
             if viewModel.cameraStatus.isLiveViewActive {
-                // 九宫格
                 GeometryReader { geo in
                     Path { path in
                         let w = geo.size.width, h = geo.size.height
@@ -141,34 +160,33 @@ struct CameraControlView: View {
                             path.addLine(to: CGPoint(x: w, y: y))
                         }
                     }
-                    .stroke(Color.white.opacity(0.18), lineWidth: 0.8)
+                    .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
                 }
                 
                 // 中心对焦框
-                Rectangle()
+                RoundedRectangle(cornerRadius: 2)
                     .stroke(Color.green, lineWidth: 1.5)
-                    .frame(width: 42, height: 42)
+                    .frame(width: 44, height: 44)
                 
                 // 直方图
                 if showHistogram {
                     VStack {
                         HStack {
                             Spacer()
-                            HistogramView()
-                                .padding(6)
+                            HistogramView().padding(6)
                         }
                         Spacer()
                     }
                 }
                 
-                // 曝光三角信息
+                // 底部曝光参数浮标
                 VStack {
                     Spacer()
-                    HStack(spacing: 12) {
-                        paramBadge(viewModel.cameraStatus.currentAperture.rawValue)
-                        paramBadge(viewModel.cameraStatus.currentShutterSpeed.rawValue)
-                        paramBadge(viewModel.cameraStatus.currentISO.rawValue)
-                        paramBadge(viewModel.cameraStatus.currentEV.rawValue)
+                    HStack(spacing: 10) {
+                        paramBadge(viewModel.cameraStatus.currentAperture.rawValue, color: .orange)
+                        paramBadge(viewModel.cameraStatus.currentShutterSpeed.rawValue, color: .cyan)
+                        paramBadge(viewModel.cameraStatus.currentISO.rawValue, color: .yellow)
+                        paramBadge(viewModel.cameraStatus.currentEV.rawValue, color: .green)
                     }
                     .padding(.bottom, 8)
                 }
@@ -176,28 +194,28 @@ struct CameraControlView: View {
                 VStack(spacing: 10) {
                     Image(systemName: "video.slash.fill")
                         .font(.system(size: 36))
-                        .foregroundColor(.gray.opacity(0.5))
+                        .foregroundColor(.gray.opacity(0.4))
                     Text("LiveView 未开启")
                         .font(.caption)
-                        .foregroundColor(.gray)
+                        .foregroundColor(.gray.opacity(0.6))
                     Button("开启取景") {
                         viewModel.toggleLiveView()
                     }
                     .font(.caption)
                     .buttonStyle(.bordered)
-                    .tint(.blue)
+                    .tint(.cyan)
                 }
             }
         }
     }
     
-    private func paramBadge(_ text: String) -> some View {
+    private func paramBadge(_ text: String, color: Color = .white) -> some View {
         Text(text)
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .padding(.horizontal, 6)
+            .font(.system(size: 10, weight: .bold, design: .monospaced))
+            .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(Color.black.opacity(0.6))
-            .foregroundColor(.white)
+            .background(color.opacity(0.15))
+            .foregroundColor(color)
             .cornerRadius(4)
     }
     
@@ -209,41 +227,39 @@ struct CameraControlView: View {
             } label: {
                 Label(viewModel.cameraStatus.captureMode.rawValue, systemImage: viewModel.cameraStatus.captureMode.iconName)
                     .font(.caption)
-                    .fontWeight(.medium)
+                    .fontWeight(.semibold)
             }
-            .foregroundColor(viewModel.cameraStatus.captureMode == .movie ? .red : .blue)
+            .foregroundColor(viewModel.cameraStatus.captureMode == .movie ? .red : .cyan)
             
             Spacer()
             
-            Button {
-                showHistogram.toggle()
-            } label: {
-                Image(systemName: "chart.bar.fill")
-                    .font(.subheadline)
-                    .foregroundColor(showHistogram ? .blue : .gray)
+            HStack(spacing: 18) {
+                Button {
+                    showHistogram.toggle()
+                } label: {
+                    Image(systemName: "chart.bar.fill")
+                        .foregroundColor(showHistogram ? .cyan : .gray.opacity(0.5))
+                }
+                
+                Button {
+                    viewModel.toggleLiveView()
+                } label: {
+                    Image(systemName: viewModel.cameraStatus.isLiveViewActive ? "eye.fill" : "eye.slash")
+                        .foregroundColor(viewModel.cameraStatus.isLiveViewActive ? .green : .gray.opacity(0.5))
+                }
+                
+                Button {
+                    showIntervalometer = true
+                } label: {
+                    Image(systemName: "timer")
+                        .foregroundColor(.orange)
+                }
             }
-            .padding(.trailing, 16)
-            
-            Button {
-                viewModel.toggleLiveView()
-            } label: {
-                Image(systemName: viewModel.cameraStatus.isLiveViewActive ? "eye.fill" : "eye.slash")
-                    .font(.subheadline)
-                    .foregroundColor(viewModel.cameraStatus.isLiveViewActive ? .green : .gray)
-            }
-            .padding(.trailing, 16)
-            
-            Button {
-                showIntervalometer = true
-            } label: {
-                Image(systemName: "timer")
-                    .font(.subheadline)
-                    .foregroundColor(.orange)
-            }
+            .font(.subheadline)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(Color(UIColor.secondarySystemGroupedBackground))
+        .background(Color(white: 0.1))
     }
     
     // MARK: - 参数面板
@@ -256,27 +272,29 @@ struct CameraControlView: View {
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 14)
-            .padding(.top, 10)
+            .padding(.top, 8)
             
             ScrollView {
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
                     switch selectedTab {
                     case .exposure:
                         exposurePanel
+                    case .preset:
+                        presetPanel
                     case .focus:
                         focusPanel
-                    case .settings:
-                        quickSettingsPanel
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
             }
         }
+        .background(Color(white: 0.08))
     }
     
+    // MARK: - 曝光面板
     private var exposurePanel: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             dialRow("ISO", value: viewModel.cameraStatus.currentISO.rawValue, items: ISOMode.allCases.map(\.rawValue)) {
                 if let v = ISOMode(rawValue: $0) { viewModel.setISO(v) }
             }
@@ -292,6 +310,35 @@ struct CameraControlView: View {
         }
     }
     
+    // MARK: - 预设面板
+    private var presetPanel: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100))], spacing: 10) {
+            ForEach(ExposurePreset.presets) { preset in
+                Button {
+                    viewModel.applyPreset(preset)
+                } label: {
+                    VStack(spacing: 8) {
+                        Image(systemName: preset.icon)
+                            .font(.system(size: 24))
+                            .foregroundColor(.cyan)
+                        Text(preset.name)
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.white)
+                        Text("\(preset.aperture.rawValue) \(preset.iso.rawValue)")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundColor(.gray)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(Color(white: 0.14))
+                    .cornerRadius(12)
+                }
+            }
+        }
+    }
+    
+    // MARK: - 对焦面板
     private var focusPanel: some View {
         VStack(spacing: 6) {
             ForEach(FocusModeValue.allCases) { mode in
@@ -300,19 +347,19 @@ struct CameraControlView: View {
                 } label: {
                     HStack {
                         Text(mode.rawValue)
-                            .foregroundColor(.primary)
+                            .foregroundColor(.white)
                         Spacer()
                         if viewModel.cameraStatus.currentFocusMode == mode {
                             Image(systemName: "checkmark")
-                                .foregroundColor(.blue)
+                                .foregroundColor(.cyan)
                                 .fontWeight(.bold)
                         }
                     }
                     .padding(12)
                     .background(
                         viewModel.cameraStatus.currentFocusMode == mode
-                            ? Color.blue.opacity(0.08)
-                            : Color(UIColor.secondarySystemGroupedBackground)
+                            ? Color.cyan.opacity(0.1)
+                            : Color(white: 0.12)
                     )
                     .cornerRadius(10)
                 }
@@ -320,65 +367,31 @@ struct CameraControlView: View {
         }
     }
     
-    private var quickSettingsPanel: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text("机型")
-                Spacer()
-                Text(viewModel.cameraStatus.selectedCameraModel.name)
-                    .foregroundColor(.secondary)
-            }
-            .padding(12)
-            .background(Color(UIColor.secondarySystemGroupedBackground))
-            .cornerRadius(10)
-            
-            HStack {
-                Text("卡槽")
-                Spacer()
-                Text(viewModel.cameraStatus.selectedCameraModel.cardType)
-                    .foregroundColor(.secondary)
-            }
-            .padding(12)
-            .background(Color(UIColor.secondarySystemGroupedBackground))
-            .cornerRadius(10)
-            
-            HStack {
-                Text("最高视频")
-                Spacer()
-                Text(viewModel.cameraStatus.selectedCameraModel.maxVideoResolution)
-                    .foregroundColor(.secondary)
-            }
-            .padding(12)
-            .background(Color(UIColor.secondarySystemGroupedBackground))
-            .cornerRadius(10)
-        }
-    }
-    
-    // MARK: - 通用横向转盘选择器
+    // MARK: - 转盘选择器
     private func dialRow(_ title: String, value: String, items: [String], onSelect: @escaping (String) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(title)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.gray)
                 Spacer()
                 Text(value)
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
-                    .foregroundColor(.blue)
+                    .foregroundColor(.cyan)
             }
             
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     ForEach(items, id: \.self) { item in
                         Button {
                             onSelect(item)
                         } label: {
                             Text(item)
-                                .font(.system(size: 12, weight: item == value ? .bold : .regular))
+                                .font(.system(size: 11, weight: item == value ? .bold : .regular, design: .monospaced))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 7)
-                                .background(item == value ? Color.blue : Color(UIColor.tertiarySystemGroupedBackground))
-                                .foregroundColor(item == value ? .white : .primary)
+                                .background(item == value ? Color.cyan : Color(white: 0.15))
+                                .foregroundColor(item == value ? .black : .white)
                                 .cornerRadius(6)
                         }
                     }
@@ -386,14 +399,13 @@ struct CameraControlView: View {
             }
         }
         .padding(10)
-        .background(Color(UIColor.secondarySystemGroupedBackground))
+        .background(Color(white: 0.12))
         .cornerRadius(10)
     }
     
     // MARK: - 快门按钮
     private var shutterBar: some View {
         HStack(spacing: 36) {
-            // LiveView
             Button {
                 viewModel.toggleLiveView()
             } label: {
@@ -403,7 +415,7 @@ struct CameraControlView: View {
                     Text("LV")
                         .font(.system(size: 9))
                 }
-                .foregroundColor(.blue)
+                .foregroundColor(.cyan)
             }
             
             // 快门
@@ -411,29 +423,32 @@ struct CameraControlView: View {
                 if viewModel.connectionState.isConnected {
                     viewModel.triggerShutter()
                 } else {
-                    viewModel.errorMessage = "请先连接相机"
+                    viewModel.errorMessage = "请先在「连接」页面连接相机"
                     viewModel.showingErrorAlert = true
                 }
             } label: {
                 ZStack {
                     Circle()
-                        .stroke(Color.gray.opacity(0.4), lineWidth: 4)
-                        .frame(width: 68, height: 68)
+                        .stroke(Color.gray.opacity(0.5), lineWidth: 3)
+                        .frame(width: 70, height: 70)
                     Circle()
-                        .fill(viewModel.cameraStatus.captureMode == .movie
-                              ? Color.red
-                              : (viewModel.cameraStatus.isCapturing ? Color.red : Color.white))
-                        .frame(width: 56, height: 56)
-                        .shadow(color: .black.opacity(0.15), radius: 3)
+                        .fill(viewModel.cameraStatus.captureMode == .movie ? Color.red : Color.white)
+                        .frame(width: 58, height: 58)
+                    if viewModel.cameraStatus.captureMode == .movie {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(Color.white)
+                            .frame(width: 20, height: 20)
+                    }
                     if viewModel.cameraStatus.isCapturing {
                         ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                            .progressViewStyle(CircularProgressViewStyle(tint: .black))
                     }
                 }
             }
-            .opacity(viewModel.connectionState.isConnected ? 1.0 : 0.4)
+            .opacity(viewModel.connectionState.isConnected ? 1.0 : 0.35)
+            .scaleEffect(viewModel.cameraStatus.isCapturing ? 0.92 : 1.0)
+            .animation(.easeInOut(duration: 0.1), value: viewModel.cameraStatus.isCapturing)
             
-            // 延时
             Button {
                 showIntervalometer = true
             } label: {
@@ -446,6 +461,6 @@ struct CameraControlView: View {
                 .foregroundColor(.orange)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
     }
 }

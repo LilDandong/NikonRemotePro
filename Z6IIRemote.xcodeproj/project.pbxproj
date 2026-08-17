@@ -26,6 +26,8 @@
 		B1000019 /* HistogramView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000019 /* HistogramView.swift */; };
 		B1000020 /* IntervalometerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000020 /* IntervalometerSheet.swift */; };
 		B1000021 /* GalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000021 /* GalleryView.swift */; };
+		B1000022 /* ExposurePreset.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000022 /* ExposurePreset.swift */; };
+		B1000023 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000023 /* OnboardingView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -50,6 +52,8 @@
 		F1000019 /* HistogramView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistogramView.swift; sourceTree = "<group>"; };
 		F1000020 /* IntervalometerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntervalometerSheet.swift; sourceTree = "<group>"; };
 		F1000021 /* GalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryView.swift; sourceTree = "<group>"; };
+		F1000022 /* ExposurePreset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExposurePreset.swift; sourceTree = "<group>"; };
+		F1000023 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -91,6 +95,7 @@
 			children = (
 				F1000003 /* CameraModels.swift */,
 				F1000017 /* CameraModelRegistry.swift */,
+				F1000022 /* ExposurePreset.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -123,6 +128,7 @@
 				F1000010 /* CameraControlView.swift */,
 				F1000011 /* SettingsView.swift */,
 				F1000021 /* GalleryView.swift */,
+				F1000023 /* OnboardingView.swift */,
 				A10000000000000000000021 /* Components */,
 			);
 			path = Views;
@@ -242,6 +248,8 @@
 				B1000019 /* HistogramView.swift in Sources */,
 				B1000020 /* IntervalometerSheet.swift in Sources */,
 				B1000021 /* GalleryView.swift in Sources */,
+				B1000022 /* ExposurePreset.swift in Sources */,
+				B1000023 /* OnboardingView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

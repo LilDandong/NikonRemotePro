@@ -9,6 +9,8 @@ public class CameraViewModel: ObservableObject {
     @Published public var errorMessage: String? = nil
     @Published public var showingErrorAlert: Bool = false
     @Published public var galleryItems: [CameraMediaItem] = []
+    @Published public var showShutterFlash: Bool = false
+    @Published public var toastMessage: String? = nil
     
     public let discoveryService = BonjourDiscoveryService()
     public let hotspotManager = HotspotManager()
@@ -17,6 +19,7 @@ public class CameraViewModel: ObservableObject {
     private var activeService: CameraServiceProtocol
     
     private var cancellables = Set<AnyCancellable>()
+    private var lastConnectedDevice: DiscoveredDevice? = nil
     
     public init() {
         self.activeService = nikonAdapter
@@ -29,7 +32,14 @@ public class CameraViewModel: ObservableObject {
         activeService.connectionStatePublisher
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
-                self?.connectionState = state
+                guard let self = self else { return }
+                let wasConnected = self.connectionState.isConnected
+                self.connectionState = state
+                
+                // 断线自动重连
+                if wasConnected && !state.isConnected, case .disconnected = state {
+                    self.attemptAutoReconnect()
+                }
             }
             .store(in: &cancellables)
             
@@ -39,6 +49,34 @@ public class CameraViewModel: ObservableObject {
                 self?.cameraStatus = status
             }
             .store(in: &cancellables)
+    }
+    
+    // MARK: - 自动重连
+    
+    private func attemptAutoReconnect() {
+        guard let device = lastConnectedDevice else { return }
+        showToast("连接断开，正在尝试自动重连...")
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !connectionState.isConnected else { return }
+            do {
+                try await activeService.connect(to: device)
+                showToast("自动重连成功")
+                HapticsManager.shared.playSuccess()
+            } catch {
+                showToast("自动重连失败，请手动连接")
+            }
+        }
+    }
+    
+    private func showToast(_ message: String) {
+        toastMessage = message
+        Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if toastMessage == message {
+                toastMessage = nil
+            }
+        }
     }
     
     // MARK: - 连接管理
@@ -52,10 +90,12 @@ public class CameraViewModel: ObservableObject {
     }
     
     public func connect(to device: DiscoveredDevice) {
+        lastConnectedDevice = device
         Task {
             do {
                 try await activeService.connect(to: device)
                 HapticsManager.shared.playSuccess()
+                showToast("已连接 \(device.name)")
             } catch {
                 HapticsManager.shared.playError()
                 self.errorMessage = error.localizedDescription
@@ -65,8 +105,10 @@ public class CameraViewModel: ObservableObject {
     }
     
     public func disconnect() {
+        lastConnectedDevice = nil
         Task {
             await activeService.disconnect()
+            showToast("已断开连接")
         }
     }
     
@@ -74,10 +116,17 @@ public class CameraViewModel: ObservableObject {
     
     public func triggerShutter() {
         HapticsManager.shared.playShutterImpact()
+        
+        // 快门闪白动画
+        withAnimation(.easeIn(duration: 0.05)) { showShutterFlash = true }
+        Task {
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            withAnimation(.easeOut(duration: 0.15)) { showShutterFlash = false }
+        }
+        
         Task {
             do {
                 _ = try await activeService.triggerShutter()
-                // 拍摄成功后自动添加到图库
                 let shotNumber = galleryItems.count + 1
                 let newItem = CameraMediaItem(
                     filename: String(format: "DSC_%04d.NEF", shotNumber),
@@ -97,6 +146,18 @@ public class CameraViewModel: ObservableObject {
         }
     }
     
+    // MARK: - 曝光预设
+    
+    public func applyPreset(_ preset: ExposurePreset) {
+        HapticsManager.shared.playSuccess()
+        setISO(preset.iso)
+        setAperture(preset.aperture)
+        setShutterSpeed(preset.shutterSpeed)
+        setEV(preset.ev)
+        setFocusMode(preset.focusMode)
+        showToast("已应用「\(preset.name)」预设")
+    }
+    
     // MARK: - 图库管理
     
     public func deleteGalleryItem(_ item: CameraMediaItem) {
@@ -109,6 +170,12 @@ public class CameraViewModel: ObservableObject {
         HapticsManager.shared.playDialSelection()
     }
     
+    public func clearAllGallery() {
+        galleryItems.removeAll()
+        HapticsManager.shared.playDialSelection()
+        showToast("图库已清空")
+    }
+    
     // MARK: - 机型与模式切换
     
     public func selectCameraModel(_ model: NikonCameraModel) {
@@ -116,6 +183,7 @@ public class CameraViewModel: ObservableObject {
         status.selectedCameraModel = model
         self.cameraStatus = status
         HapticsManager.shared.playDialSelection()
+        showToast("已切换至 \(model.name)")
     }
     
     public func toggleCaptureMode() {
@@ -169,8 +237,10 @@ public class CameraViewModel: ObservableObject {
                     port: 15740,
                     isMock: false
                 )
+                lastConnectedDevice = realDevice
                 try await activeService.connect(to: realDevice)
                 HapticsManager.shared.playSuccess()
+                showToast("已连接 \(ssid)")
             } catch {
                 HapticsManager.shared.playError()
                 self.errorMessage = error.localizedDescription
