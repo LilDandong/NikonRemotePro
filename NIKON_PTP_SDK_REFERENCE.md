@@ -88,14 +88,14 @@
 | **`0x90C8`** | `CheckEvent` | 6.2.2.3 | 检查激活命令状态 (DeviceReady 确认)。 |
 | **`0x9201`** | `StartLiveView` | 6.2.2.26 | **开启实时取景** (无参)。 |
 | **`0x9202`** | `EndLiveView` | 6.2.2.27 | **关闭实时取景** (无参)。 |
-| **`0x9428`** | `GetLiveViewImageEx` | 6.2.2.29 | **Z 系列微单官方专属取景流指令** (带版本号/水平仪/人脸框)。 |
-| **`0x9203`** | `GetLiveViewImage` | 6.2.2.28 | 传统 LiveView 图像拉取指令 (旧版/单反兼容)。 |
+| **`0x9203`** | `GetLiveViewImage` | 6.2.2.28 | **全系尼康 LiveView 图像拉取指令** (对齐 libgphoto2 工业标准 `PTP_OC_NIKON_GetLiveViewImg`)。 |
+| **`0x9428`** | `GetLiveViewImageEx` | 6.2.2.29 | Z 系列微单扩展取景流指令 (带版本号/水平仪/人脸框)。 |
 | **`0x9205`** | `ChangeAfArea` | 6.2.2.31 | 变更对焦区域中心 (参数: `[XValue, YValue]`)。 |
 | **`0x9207`** | `InitiateCaptureRecInMedia` | 6.2.2.18 | 触发拍照并存入卡槽。 |
 
 ---
 
-## 4. LiveView 实时取景流官方规范与解码
+## 4. LiveView 实时取景流官方规范与解码 (对齐 libgphoto2 工业标准)
 
 ### 4.1 取景启动与拉取流水线
 ```mermaid
@@ -112,13 +112,13 @@ sequenceDiagram
     Cam-->>App: OK (0x2001)
     App->>Cam: StartLiveView (0x9201)
     Cam-->>App: OK (0x2001)
-    App->>Cam: CheckEvent (0x90C8)
+    App->>Cam: DeviceReady (0x90C8) [nikon_wait_busy 轮询]
     Cam-->>App: OK (0x2001)
     
     loop 30fps Polling Loop (PTPTransactionActor 串行)
-        App->>Cam: GetLiveViewImageEx (0x9428) [或 0x9203]
-        Cam-->>App: LiveViewObject (Header + JPEG)
-        App->>App: LiveViewStreamDecoder 提取 0xFFD8...0xFFD9 硬解渲染
+        App->>Cam: GetLiveViewImage (0x9203)
+        Cam-->>App: LiveViewObject (376B Header + 0xFFD8...0xFFD9 JPEG)
+        App->>App: LiveViewStreamDecoder 提取 0xFFD8...0xFFD9 硬件解码渲染
     end
 ```
 

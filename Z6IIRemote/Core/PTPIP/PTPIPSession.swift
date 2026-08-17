@@ -522,18 +522,13 @@ public class PTPIPSession: ObservableObject {
         return arr
     }
     
-    /// 是否已确认 0x9428 GetLiveViewImageEx 不可用，需降级为 0x9203
-    private var useLegacyLiveView: Bool = false
-    
-    /// 拉取一帧尼康 LiveView 数据
-    /// Z 系列优先使用 0x9428 GetLiveViewImageEx，若相机不支持则自动降级为 0x9203
+    /// 拉取一帧尼康 LiveView 数据 (对齐 libgphoto2 工业标准 0x9203 GetLiveViewImage)
     public func requestLiveViewData(timeoutMs: Int = 2000) async throws -> Data? {
         return try await commandActor.execute { [weak self] in
             guard let self = self, let connection = self.commandConnection else { return nil }
             
-            let opCode: PTPOpCode = self.useLegacyLiveView ? .nikonGetLiveViewImage : .nikonGetLiveViewImageEx
             let tID = self.nextTransactionID()
-            let packet = PTPPacket.makeOperationRequest(opCode: opCode, transactionID: tID, params: [])
+            let packet = PTPPacket.makeOperationRequest(opCode: .nikonGetLiveViewImage, transactionID: tID, params: [])
             let sendData = packet.serialize()
             
             let frameData: Data? = try await withCheckedThrowingContinuation { continuation in
@@ -542,7 +537,7 @@ public class PTPIPSession: ObservableObject {
                 self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
                     if !responded {
                         responded = true
-                        AppLogger.shared.log("requestLiveViewData 超过 \(timeoutMs)ms 未收到相机数据包 (当前指令: \(opCode == .nikonGetLiveViewImageEx ? "0x9428" : "0x9203"))", tag: "LiveView", isError: true)
+                        AppLogger.shared.log("requestLiveViewData 超过 \(timeoutMs)ms 未收到相机数据包 (0x9203)", tag: "LiveView", isError: true)
                         continuation.resume(returning: nil)
                     }
                 }
@@ -566,12 +561,6 @@ public class PTPIPSession: ObservableObject {
                         }
                     }
                 }))
-            }
-            
-            // 如果 0x9428 返回空或极小数据，记忆降级为 0x9203
-            if !self.useLegacyLiveView, (frameData == nil || (frameData?.count ?? 0) <= 32) {
-                self.useLegacyLiveView = true
-                AppLogger.shared.log("0x9428 GetLiveViewImageEx 无数据返回，自动降级为 0x9203 GetLiveViewImage", tag: "LiveView")
             }
             
             return (frameData?.count ?? 0) > 32 ? frameData : nil
