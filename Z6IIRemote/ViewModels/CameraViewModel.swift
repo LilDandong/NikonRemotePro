@@ -146,11 +146,6 @@ public class CameraViewModel: ObservableObject {
                 try await activeService.connect(to: device)
                 HapticsManager.shared.playSuccess()
                 showToast("已连接 \(device.name)")
-                // 连线后异步拉取相机 SD 卡已有照片列表
-                Task {
-                    try? await Task.sleep(nanoseconds: 800_000_000)
-                    await self.fetchGalleryItemsFromCamera()
-                }
             } catch {
                 HapticsManager.shared.playError()
                 self.errorMessage = error.localizedDescription

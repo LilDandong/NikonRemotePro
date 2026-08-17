@@ -424,23 +424,24 @@ public class NikonSDKAdapter: CameraServiceProtocol {
             while true {
                 guard let self = self, self.isFetchingLiveView else { break }
                 do {
-                    if let frameData = try await self.ptpSession.requestLiveViewData(timeoutMs: 1200) {
+                    if let frameData = try await self.ptpSession.requestLiveViewData(timeoutMs: 2000) {
                         frameCount += 1
                         if frameCount % 60 == 1 {
                             AppLogger.shared.log("LiveView 持续接收帧中 (当前帧字节数: \(frameData.count))", tag: "LiveView")
                         }
                         await self.liveViewDecoder.decodeFrame(from: frameData)
+                        // 维持 ~30fps 的拉取节奏 (33ms)
+                        try await Task.sleep(nanoseconds: 33_000_000)
                     } else {
                         emptyCount += 1
-                        if emptyCount % 20 == 1 {
+                        if emptyCount % 10 == 1 {
                             AppLogger.shared.log("LiveView 单帧拉取返回为空 (nil)，重试中...", tag: "LiveView", isError: true)
                         }
+                        try await Task.sleep(nanoseconds: 100_000_000)
                     }
-                    // 维持 ~30fps 的稳定拉取节奏 (33ms)
-                    try await Task.sleep(nanoseconds: 33_000_000)
                 } catch {
                     AppLogger.shared.log("LiveView 单帧拉取异常: \(error)", tag: "LiveView", isError: true)
-                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    try? await Task.sleep(nanoseconds: 200_000_000)
                 }
             }
         }

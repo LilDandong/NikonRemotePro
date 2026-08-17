@@ -41,11 +41,11 @@ public enum PTPOpCode: UInt16 {
     case nikonChangeAfArea = 0x9205            // 变更对焦区域中心 (6.2.2.31, params: [X, Y])
     case nikonAfDriveCancel = 0x9206           // 取消 AF 驱动 (6.2.2.23)
     case nikonInitiateCaptureRecInMedia = 0x9207
+    case nikonGetEvent = 0x90C7                // 获取相机异步事件列表 (6.2.2.3)
+    case nikonDeviceReady = 0x90C8             // 检查激活型指令就绪状态 (6.2.2.2 DeviceReady)
     case nikonGetLiveViewCompressedSize = 0x9423
     case nikonGetLiveViewImageEx = 0x9428      // Z 系列微单官方推荐取景图像流 (6.2.2.29)
-    case nikonCheckEvent = 0x90C8              // 检查激活命令状态 (DeviceReady)
     case nikonChangeApplicationMode = 0x9435   // 激活应用控制模式 (6.2.2.6)
-    case nikonDeviceReady = 0x90C7
 }
 
 /// PTP 设备属性代码 (Device Property Codes)

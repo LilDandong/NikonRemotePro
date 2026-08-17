@@ -451,31 +451,75 @@ public class PTPIPSession: ObservableObject {
             }
             
             if let data = rawData, data.count > 16 {
-                self.logDeviceInfoCapabilities(data: data)
+                self.parseAndLogDeviceInfo(data: data)
             }
             
             return rawData
         }
     }
     
-    /// 从 DeviceInfo 数据集提取并打印相机所支持的全部 Vendor OpCodes 与属性
-    private func logDeviceInfoCapabilities(data: Data) {
-        var vendorOps: [String] = []
-        var total = data.count
-        var idx = 0
+    /// 标准解析 PTP DeviceInfo 数据集 (严格对照 ISO 15740 与尼康规范 9.1)
+    private func parseAndLogDeviceInfo(data: Data) {
+        var offset = 0
+        guard data.count >= 8 else { return }
         
-        // 扫描数据中的 16 位 OpCode (0x9000 ~ 0x9FFF)
-        while idx + 2 <= total {
-            if let code = data.safeReadUInt16LE(at: idx), code >= 0x9000 && code <= 0x9FFF {
-                let hex = String(format: "0x%04X", code)
-                if !vendorOps.contains(hex) {
-                    vendorOps.append(hex)
-                }
+        // 1. StandardVersion (2B) + VendorExtensionID (4B) + VendorExtensionVersion (2B)
+        offset += 8
+        
+        // 2. VendorExtensionDesc (PTP String)
+        _ = parsePTPString(from: data, at: &offset)
+        
+        // 3. FunctionalMode (2B)
+        offset += 2
+        
+        // 4. OperationsSupported (Array of UInt16)
+        let supportedOps = parseUInt16Array(from: data, at: &offset)
+        let vendorOps = supportedOps.filter { $0 >= 0x9000 && $0 <= 0x9FFF }.map { String(format: "0x%04X", $0) }
+        AppLogger.shared.log("相机支持的操作指令数: \(supportedOps.count) (包含 Vendor 指令: \(vendorOps.joined(separator: ", ")))", tag: "PTP")
+        
+        // 5. EventsSupported (Array of UInt16)
+        _ = parseUInt16Array(from: data, at: &offset)
+        
+        // 6. DevicePropertiesSupported (Array of UInt16)
+        let supportedProps = parseUInt16Array(from: data, at: &offset)
+        AppLogger.shared.log("相机支持的属性数: \(supportedProps.count)", tag: "PTP")
+        
+        // 7. CaptureFormats & ImageFormats
+        _ = parseUInt16Array(from: data, at: &offset)
+        _ = parseUInt16Array(from: data, at: &offset)
+        
+        // 8. Manufacturer & Model & DeviceVersion (PTP Strings)
+        _ = parsePTPString(from: data, at: &offset)
+        let modelName = parsePTPString(from: data, at: &offset)
+        if !modelName.isEmpty {
+            DispatchQueue.main.async {
+                self.cameraName = modelName
             }
-            idx += 2
+            AppLogger.shared.log("识别到相机型号: \(modelName)", tag: "PTP")
         }
-        
-        AppLogger.shared.log("相机支持的 Vendor 扩展指令: \(vendorOps.joined(separator: ", "))", tag: "PTP")
+    }
+    
+    private func parsePTPString(from data: Data, at offset: inout Int) -> String {
+        guard offset < data.count else { return "" }
+        let numChars = Int(data[data.startIndex + offset])
+        offset += 1
+        guard numChars > 0, offset + numChars * 2 <= data.count else { return "" }
+        let strBytes = data.subdata(in: (data.startIndex + offset)..<(data.startIndex + offset + numChars * 2))
+        offset += numChars * 2
+        return String(data: strBytes, encoding: .utf16LittleEndian)?.trimmingCharacters(in: .controlCharacters) ?? ""
+    }
+    
+    private func parseUInt16Array(from data: Data, at offset: inout Int) -> [UInt16] {
+        guard let count = data.safeReadUInt32LE(at: offset) else { return [] }
+        offset += 4
+        var arr: [UInt16] = []
+        for _ in 0..<Int(min(count, 500)) {
+            if let val = data.safeReadUInt16LE(at: offset) {
+                arr.append(val)
+                offset += 2
+            }
+        }
+        return arr
     }
     
     /// 是否已确认 0x9428 GetLiveViewImageEx 不可用，需降级为 0x9203
@@ -483,7 +527,7 @@ public class PTPIPSession: ObservableObject {
     
     /// 拉取一帧尼康 LiveView 数据
     /// Z 系列优先使用 0x9428 GetLiveViewImageEx，若相机不支持则自动降级为 0x9203
-    public func requestLiveViewData(timeoutMs: Int = 1200) async throws -> Data? {
+    public func requestLiveViewData(timeoutMs: Int = 2000) async throws -> Data? {
         return try await commandActor.execute { [weak self] in
             guard let self = self, let connection = self.commandConnection else { return nil }
             
@@ -498,7 +542,7 @@ public class PTPIPSession: ObservableObject {
                 self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
                     if !responded {
                         responded = true
-                        AppLogger.shared.log("requestLiveViewData 超过 \(timeoutMs)ms 未收到相机数据包", tag: "LiveView", isError: true)
+                        AppLogger.shared.log("requestLiveViewData 超过 \(timeoutMs)ms 未收到相机数据包 (当前指令: \(opCode == .nikonGetLiveViewImageEx ? "0x9428" : "0x9203"))", tag: "LiveView", isError: true)
                         continuation.resume(returning: nil)
                     }
                 }
