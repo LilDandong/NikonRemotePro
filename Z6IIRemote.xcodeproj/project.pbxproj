@@ -12,7 +12,6 @@
 		B1000003 /* CameraModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000003 /* CameraModels.swift */; };
 		B1000004 /* CameraService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000004 /* CameraService.swift */; };
 		B1000005 /* BonjourDiscoveryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000005 /* BonjourDiscoveryService.swift */; };
-		B1000006 /* MockCameraAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000006 /* MockCameraAdapter.swift */; };
 		B1000007 /* NikonAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000007 /* NikonAdapter.swift */; };
 		B1000008 /* CameraViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000008 /* CameraViewModel.swift */; };
 		B1000009 /* ConnectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000009 /* ConnectionView.swift */; };
@@ -36,7 +35,6 @@
 		F1000003 /* CameraModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraModels.swift; sourceTree = "<group>"; };
 		F1000004 /* CameraService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraService.swift; sourceTree = "<group>"; };
 		F1000005 /* BonjourDiscoveryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BonjourDiscoveryService.swift; sourceTree = "<group>"; };
-		F1000006 /* MockCameraAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockCameraAdapter.swift; sourceTree = "<group>"; };
 		F1000007 /* NikonAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonAdapter.swift; sourceTree = "<group>"; };
 		F1000008 /* CameraViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraViewModel.swift; sourceTree = "<group>"; };
 		F1000009 /* ConnectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionView.swift; sourceTree = "<group>"; };
@@ -65,7 +63,7 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		A10000000000000000000009 /* Main Group */ = {
+		A10000000000000000000009 /* Z6IIRemote */ = {
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000010 /* App */,
@@ -102,23 +100,12 @@
 			children = (
 				F1000004 /* CameraService.swift */,
 				F1000005 /* BonjourDiscoveryService.swift */,
-				F1000006 /* MockCameraAdapter.swift */,
 				F1000007 /* NikonAdapter.swift */,
 				F1000016 /* HotspotManager.swift */,
 				F1000018 /* HapticsManager.swift */,
 				A10000000000000000000020 /* PTPIP */,
 			);
 			path = Core;
-			sourceTree = "<group>";
-		};
-		A10000000000000000000020 /* PTPIP */ = {
-			isa = PBXGroup;
-			children = (
-				F1000013 /* NikonPTPCodes.swift */,
-				F1000014 /* PTPPacket.swift */,
-				F1000015 /* PTPIPSession.swift */,
-			);
-			path = PTPIP;
 			sourceTree = "<group>";
 		};
 		A10000000000000000000013 /* ViewModels */ = {
@@ -141,6 +128,24 @@
 			path = Views;
 			sourceTree = "<group>";
 		};
+		A10000000000000000000015 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000019 /* Z6IIRemote.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000020 /* PTPIP */ = {
+			isa = PBXGroup;
+			children = (
+				F1000013 /* NikonPTPCodes.swift */,
+				F1000014 /* PTPPacket.swift */,
+				F1000015 /* PTPIPSession.swift */,
+			);
+			path = PTPIP;
+			sourceTree = "<group>";
+		};
 		A10000000000000000000021 /* Components */ = {
 			isa = PBXGroup;
 			children = (
@@ -148,14 +153,6 @@
 				F1000020 /* IntervalometerSheet.swift */,
 			);
 			path = Components;
-			sourceTree = "<group>";
-		};
-		A10000000000000000000015 /* Products */ = {
-			isa = PBXGroup;
-			children = (
-				A10000000000000000000019 /* Z6IIRemote.app */,
-			);
-			name = Products;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -201,7 +198,7 @@
 				en,
 				Base,
 			);
-			mainGroup = A10000000000000000000009 /* Main Group */;
+			mainGroup = A10000000000000000000009 /* Z6IIRemote */;
 			productRefGroup = A10000000000000000000015 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -231,7 +228,6 @@
 				B1000003 /* CameraModels.swift in Sources */,
 				B1000004 /* CameraService.swift in Sources */,
 				B1000005 /* BonjourDiscoveryService.swift in Sources */,
-				B1000006 /* MockCameraAdapter.swift in Sources */,
 				B1000007 /* NikonAdapter.swift in Sources */,
 				B1000008 /* CameraViewModel.swift in Sources */,
 				B1000009 /* ConnectionView.swift in Sources */,
@@ -372,6 +368,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = BPL2G7S7NV;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Z6IIRemote/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -398,6 +395,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = BPL2G7S7NV;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Z6IIRemote/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

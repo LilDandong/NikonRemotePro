@@ -2,176 +2,155 @@ import SwiftUI
 
 struct ConnectionView: View {
     @ObservedObject var viewModel: CameraViewModel
-    @State private var customIP: String = "192.168.1.10"
-    @State private var customPort: String = "8080"
-    @State private var showingManualSheet: Bool = false
+    @State private var wifiSSID: String = "Z6II_Camera"
+    @State private var wifiPassword: String = ""
+    @State private var showingWiFiConfig: Bool = false
     
     var body: some View {
         NavigationView {
             List {
-                // 当前状态面板
-                Section(header: Text("当前设备状态")) {
-                    HStack(spacing: 12) {
-                        Image(systemName: viewModel.connectionState.isConnected ? "camera.circle.fill" : "camera.circle")
-                            .font(.system(size: 32))
-                            .foregroundColor(viewModel.connectionState.isConnected ? .green : .gray)
-                        
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(viewModel.connectionState.statusDescription)
-                                .font(.headline)
-                            
-                            if case .connected(let mode, _) = viewModel.connectionState {
-                                Text("模式: \(mode.rawValue)")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                            } else {
-                                Text("请搜寻局域网 Bonjour 节点或选择 Mock 设备")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        
-                        Spacer()
-                        
-                        if viewModel.connectionState.isConnected {
-                            Button("断开") {
-                                viewModel.disconnect()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.red)
-                        }
-                    }
-                    .padding(.vertical, 4)
+                // 连接状态卡片
+                Section {
+                    connectionStatusCard
                 }
                 
-                // Bonjour & Bridge 设备搜索
-                Section(header: HStack {
-                    Text("发现的设备 (Bonjour / Wi-Fi Bridge)")
-                    Spacer()
-                    if viewModel.discoveryService.isSearching {
-                        ProgressView()
-                    }
-                }) {
-                    if viewModel.discoveryService.discoveredDevices.isEmpty {
-                        Text("未搜寻到可用局域网设备，轻按右上角【扫描】搜索...")
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
-                    } else {
-                        ForEach(viewModel.discoveryService.discoveredDevices) { device in
-                            HStack {
-                                Image(systemName: device.isMock ? "testtube.2" : "network")
-                                    .foregroundColor(device.isMock ? .orange : .blue)
-                                
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack {
-                                        Text(device.name)
-                                            .font(.body)
-                                            .fontWeight(.medium)
-                                        
-                                        if device.isMock {
-                                            Text("Mock")
-                                                .font(.caption2)
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 2)
-                                                .background(Color.orange.opacity(0.2))
-                                                .foregroundColor(.orange)
-                                                .cornerRadius(4)
-                                        }
-                                    }
-                                    
-                                    Text("\(device.host):\(device.port) (\(device.serviceType))")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                }
-                                
-                                Spacer()
-                                
-                                Button("连接") {
-                                    viewModel.connect(to: device)
-                                }
-                                .buttonStyle(.bordered)
-                                .disabled(viewModel.connectionState.isConnected)
-                            }
-                        }
-                    }
-                }
-                
-                // 快捷极速直连选项
-                Section(header: Text("App 内免跳转极速识别与直连")) {
+                // 一键连接
+                Section("快速连接") {
+                    // App 内 Wi-Fi 弹窗
                     Button(action: {
-                        viewModel.connectHotspotAndCamera(ssid: "Z6II_Camera")
+                        viewModel.connectHotspotAndCamera(ssid: wifiSSID, passphrase: wifiPassword.isEmpty ? nil : wifiPassword)
                     }) {
-                        HStack {
-                            Image(systemName: "sparkles.tv.fill")
-                                .font(.title2)
-                                .foregroundColor(.purple)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("App 内识别并弹出加入相机 Wi-Fi")
-                                    .font(.headline)
-                                    .foregroundColor(.purple)
-                                Text("不跳出 App，直接弹出 iOS 原生系统弹窗连接相网热点")
+                        HStack(spacing: 14) {
+                            ZStack {
+                                Circle()
+                                    .fill(Color.blue.opacity(0.12))
+                                    .frame(width: 42, height: 42)
+                                Image(systemName: "wifi.circle.fill")
+                                    .font(.title2)
+                                    .foregroundColor(.blue)
+                            }
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("连接相机 Wi-Fi")
+                                    .font(.body)
+                                    .fontWeight(.medium)
+                                Text("在 App 内弹出系统 Wi-Fi 对话框直接加入")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
                             Spacer()
                             if viewModel.hotspotManager.isConnectingHotspot {
                                 ProgressView()
+                            } else {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundColor(.gray)
                             }
                         }
+                        .padding(.vertical, 4)
                     }
                     .disabled(viewModel.connectionState.isConnected || viewModel.hotspotManager.isConnectingHotspot)
                     
+                    // 已在相机 Wi-Fi 下的一键直连
                     Button(action: {
-                        let realDevice = DiscoveredDevice(
-                            name: "Nikon Z6 II 相机 (Wi-Fi 直连)",
+                        let device = DiscoveredDevice(
+                            name: "\(viewModel.cameraStatus.selectedCameraModel.name)",
                             host: "192.168.1.1",
                             port: 15740,
                             serviceType: "_nikon-ptp._tcp",
                             isMock: false
                         )
-                        viewModel.connect(to: realDevice)
+                        viewModel.connect(to: device)
                     }) {
-                        HStack {
-                            Image(systemName: "wifi.circle.fill")
-                                .font(.title2)
-                                .foregroundColor(.blue)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("一键直连已挂载 Wi-Fi 相机")
-                                    .font(.headline)
-                                    .foregroundColor(.blue)
-                                Text("自动连接已加入的 Z6 II 相机热点 (192.168.1.1)")
+                        HStack(spacing: 14) {
+                            ZStack {
+                                Circle()
+                                    .fill(Color.green.opacity(0.12))
+                                    .frame(width: 42, height: 42)
+                                Image(systemName: "bolt.horizontal.circle.fill")
+                                    .font(.title2)
+                                    .foregroundColor(.green)
+                            }
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("已连 Wi-Fi，直接握手")
+                                    .font(.body)
+                                    .fontWeight(.medium)
+                                Text("已手动加入相机热点后，直接建立 PTP 连接")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
                             Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundColor(.gray)
                         }
+                        .padding(.vertical, 4)
                     }
                     .disabled(viewModel.connectionState.isConnected)
                 }
                 
-                // 开发者 / 测试选项
-                Section(header: Text("开发者与测试选项")) {
-                    Button(action: {
-                        let mockDevice = DiscoveredDevice(
-                            name: "Z6 II Mock Simulator",
-                            host: "127.0.0.1",
-                            port: 5353,
-                            isMock: true
-                        )
-                        viewModel.connect(to: mockDevice)
-                    }) {
-                        Label("一键连接到 Z6 II Mock 模拟器", systemImage: "play.circle.fill")
-                            .foregroundColor(.orange)
+                // Wi-Fi 配置
+                Section("Wi-Fi 热点配置") {
+                    HStack {
+                        Image(systemName: "wifi")
+                            .foregroundColor(.blue)
+                        TextField("相机 Wi-Fi 名称 (SSID)", text: $wifiSSID)
                     }
-                    
-                    Button(action: {
-                        showingManualSheet = true
-                    }) {
-                        Label("手动配置 Bridge IP 与端口...", systemImage: "slider.horizontal.3")
+                    HStack {
+                        Image(systemName: "lock")
+                            .foregroundColor(.orange)
+                        SecureField("密码 (无密码可留空)", text: $wifiPassword)
+                    }
+                }
+                
+                // 局域网设备搜索
+                Section {
+                    if viewModel.discoveryService.discoveredDevices.isEmpty {
+                        HStack {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundColor(.secondary)
+                            Text("正在扫描局域网...")
+                                .foregroundColor(.secondary)
+                                .font(.subheadline)
+                        }
+                    } else {
+                        ForEach(viewModel.discoveryService.discoveredDevices) { device in
+                            Button(action: {
+                                viewModel.connect(to: device)
+                            }) {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "camera.fill")
+                                        .foregroundColor(.blue)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(device.name)
+                                            .font(.subheadline)
+                                            .fontWeight(.medium)
+                                            .foregroundColor(.primary)
+                                        Text("\(device.host):\(device.port)")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                    }
+                                    Spacer()
+                                    if viewModel.connectionState.isConnected {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundColor(.green)
+                                    }
+                                }
+                            }
+                            .disabled(viewModel.connectionState.isConnected)
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("局域网设备")
+                        Spacer()
+                        if viewModel.discoveryService.isSearching {
+                            ProgressView()
+                                .scaleEffect(0.7)
+                        }
                     }
                 }
             }
-            .navigationTitle("相机连接")
+            .navigationTitle("连接")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(action: {
@@ -181,41 +160,52 @@ struct ConnectionView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showingManualSheet) {
-                NavigationView {
-                    Form {
-                        Section(header: Text("Wi-Fi Bridge 网络配置")) {
-                            TextField("IP 地址", text: $customIP)
-                                .keyboardType(.decimalPad)
-                            TextField("端口号", text: $customPort)
-                                .keyboardType(.numberPad)
-                        }
-                    }
-                    .navigationTitle("手动连接")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("取消") { showingManualSheet = false }
-                        }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("连接") {
-                                showingManualSheet = false
-                                if let portInt = Int(customPort) {
-                                    let dev = DiscoveredDevice(
-                                        name: "Wi-Fi Bridge (\(customIP))",
-                                        host: customIP,
-                                        port: portInt,
-                                        isMock: false
-                                    )
-                                    viewModel.connect(to: dev)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             .onAppear {
                 viewModel.startDiscovery()
             }
+            .alert("操作提示", isPresented: $viewModel.showingErrorAlert) {
+                Button("确定", role: .cancel) {}
+            } message: {
+                Text(viewModel.errorMessage ?? "")
+            }
         }
+    }
+    
+    // MARK: - 连接状态卡片
+    private var connectionStatusCard: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle()
+                    .fill(viewModel.connectionState.isConnected ? Color.green.opacity(0.15) : Color.gray.opacity(0.1))
+                    .frame(width: 52, height: 52)
+                Image(systemName: viewModel.connectionState.isConnected ? "camera.circle.fill" : "camera.circle")
+                    .font(.system(size: 26))
+                    .foregroundColor(viewModel.connectionState.isConnected ? .green : .gray)
+            }
+            
+            VStack(alignment: .leading, spacing: 4) {
+                Text(viewModel.connectionState.isConnected ? "已连接" : "未连接")
+                    .font(.headline)
+                
+                Text(viewModel.connectionState.statusDescription)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+            }
+            
+            Spacer()
+            
+            if viewModel.connectionState.isConnected {
+                Button("断开") {
+                    viewModel.disconnect()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .controlSize(.small)
+            } else if case .connecting = viewModel.connectionState {
+                ProgressView()
+            }
+        }
+        .padding(.vertical, 4)
     }
 }

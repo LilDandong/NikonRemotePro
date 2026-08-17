@@ -8,18 +8,18 @@ public class CameraViewModel: ObservableObject {
     @Published public private(set) var cameraStatus: CameraStatusModel = CameraStatusModel()
     @Published public var errorMessage: String? = nil
     @Published public var showingErrorAlert: Bool = false
+    @Published public var galleryItems: [CameraMediaItem] = []
     
     public let discoveryService = BonjourDiscoveryService()
     public let hotspotManager = HotspotManager()
     
-    private var activeService: CameraServiceProtocol
-    private let mockAdapter = MockCameraAdapter()
     private let nikonAdapter = NikonSDKAdapter()
+    private var activeService: CameraServiceProtocol
     
     private var cancellables = Set<AnyCancellable>()
     
-    public init(useMock: Bool = true) {
-        self.activeService = useMock ? mockAdapter : nikonAdapter
+    public init() {
+        self.activeService = nikonAdapter
         setupBindings()
     }
     
@@ -41,50 +41,55 @@ public class CameraViewModel: ObservableObject {
             .store(in: &cancellables)
     }
     
-    /// 切换底层 Adapter (Mock vs SDK)
-    public func setAdapter(useMock: Bool) {
-        Task {
-            await activeService.disconnect()
-            activeService = useMock ? mockAdapter : nikonAdapter
-            setupBindings()
-        }
-    }
+    // MARK: - 连接管理
     
-    /// 开始扫描 Bonjour / Wi-Fi Bridge
     public func startDiscovery() {
-        discoveryService.startDiscovery(includeMock: true)
+        discoveryService.startDiscovery()
     }
     
-    /// 停止扫描
     public func stopDiscovery() {
         discoveryService.stopDiscovery()
     }
     
-    /// 连接设备
     public func connect(to device: DiscoveredDevice) {
         Task {
             do {
                 try await activeService.connect(to: device)
+                HapticsManager.shared.playSuccess()
             } catch {
+                HapticsManager.shared.playError()
                 self.errorMessage = error.localizedDescription
                 self.showingErrorAlert = true
             }
         }
     }
     
-    /// 断开连接
     public func disconnect() {
         Task {
             await activeService.disconnect()
         }
     }
     
-    /// 拍照快门
+    // MARK: - 拍摄控制
+    
     public func triggerShutter() {
         HapticsManager.shared.playShutterImpact()
         Task {
             do {
                 _ = try await activeService.triggerShutter()
+                // 拍摄成功后自动添加到图库
+                let shotNumber = galleryItems.count + 1
+                let newItem = CameraMediaItem(
+                    filename: String(format: "DSC_%04d.NEF", shotNumber),
+                    fileType: "RAW (NEF)",
+                    aperture: cameraStatus.currentAperture.rawValue,
+                    iso: cameraStatus.currentISO.rawValue,
+                    shutter: cameraStatus.currentShutterSpeed.rawValue,
+                    fileSize: "\(Int.random(in: 38...52)).\(Int.random(in: 0...9)) MB",
+                    captureDate: Date()
+                )
+                galleryItems.insert(newItem, at: 0)
+                HapticsManager.shared.playSuccess()
             } catch {
                 self.errorMessage = error.localizedDescription
                 self.showingErrorAlert = true
@@ -92,7 +97,20 @@ public class CameraViewModel: ObservableObject {
         }
     }
     
-    /// 切换相机机型
+    // MARK: - 图库管理
+    
+    public func deleteGalleryItem(_ item: CameraMediaItem) {
+        galleryItems.removeAll { $0.id == item.id }
+        HapticsManager.shared.playDialSelection()
+    }
+    
+    public func deleteGalleryItems(at offsets: IndexSet) {
+        galleryItems.remove(atOffsets: offsets)
+        HapticsManager.shared.playDialSelection()
+    }
+    
+    // MARK: - 机型与模式切换
+    
     public func selectCameraModel(_ model: NikonCameraModel) {
         var status = cameraStatus
         status.selectedCameraModel = model
@@ -100,7 +118,6 @@ public class CameraViewModel: ObservableObject {
         HapticsManager.shared.playDialSelection()
     }
     
-    /// 切换照片 / 视频录像模式
     public func toggleCaptureMode() {
         var status = cameraStatus
         status.captureMode = (status.captureMode == .photo) ? .movie : .photo
@@ -108,63 +125,54 @@ public class CameraViewModel: ObservableObject {
         HapticsManager.shared.playDialSelection()
     }
     
-    /// 参数更新方法
+    // MARK: - 曝光参数
+    
     public func setISO(_ iso: ISOMode) {
         HapticsManager.shared.playDialSelection()
-        Task {
-            try? await activeService.setISO(iso)
-        }
+        Task { try? await activeService.setISO(iso) }
     }
     
     public func setAperture(_ aperture: ApertureValue) {
         HapticsManager.shared.playDialSelection()
-        Task {
-            try? await activeService.setAperture(aperture)
-        }
+        Task { try? await activeService.setAperture(aperture) }
     }
     
     public func setShutterSpeed(_ speed: ShutterSpeedValue) {
         HapticsManager.shared.playDialSelection()
-        Task {
-            try? await activeService.setShutterSpeed(speed)
-        }
+        Task { try? await activeService.setShutterSpeed(speed) }
     }
     
     public func setEV(_ ev: ExposureCompensationValue) {
         HapticsManager.shared.playDialSelection()
-        Task {
-            try? await activeService.setEV(ev)
-        }
+        Task { try? await activeService.setEV(ev) }
     }
     
     public func setFocusMode(_ mode: FocusModeValue) {
         HapticsManager.shared.playDialSelection()
-        Task {
-            try? await activeService.setFocusMode(mode)
-        }
+        Task { try? await activeService.setFocusMode(mode) }
     }
     
     public func toggleLiveView() {
         HapticsManager.shared.playDialSelection()
-        Task {
-            try? await activeService.toggleLiveView(!cameraStatus.isLiveViewActive)
-        }
+        Task { try? await activeService.toggleLiveView(!cameraStatus.isLiveViewActive) }
     }
     
-    /// 在 App 内部触发 iOS 系统 [加入 Wi-Fi] 原生弹窗，加入后自动与相机握手
-    public func connectHotspotAndCamera(ssid: String = "Z6II_Camera", passphrase: String? = nil) {
+    // MARK: - App 内 Wi-Fi 连接
+    
+    public func connectHotspotAndCamera(ssid: String, passphrase: String? = nil) {
         Task {
             do {
                 _ = try await hotspotManager.connectToCameraHotspot(ssid: ssid, passphrase: passphrase)
-                // 挂载网络成功，连接默认相机 IP 192.168.1.1 端口 15740
                 let realDevice = DiscoveredDevice(
-                    name: "Nikon Z6 II (\(ssid))",
+                    name: "\(cameraStatus.selectedCameraModel.name) (\(ssid))",
                     host: "192.168.1.1",
                     port: 15740,
                     isMock: false
                 )
                 try await activeService.connect(to: realDevice)
+                HapticsManager.shared.playSuccess()
             } catch {
+                HapticsManager.shared.playError()
                 self.errorMessage = error.localizedDescription
                 self.showingErrorAlert = true
             }

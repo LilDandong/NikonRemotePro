@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
-    @StateObject private var viewModel = CameraViewModel(useMock: true)
+    @StateObject private var viewModel = CameraViewModel()
     
     var body: some View {
         TabView {
@@ -17,20 +17,14 @@ struct ContentView: View {
             
             ConnectionView(viewModel: viewModel)
                 .tabItem {
-                    Label("设备连接", systemImage: "network")
+                    Label("连接", systemImage: "wifi")
                 }
             
             SettingsView(viewModel: viewModel)
                 .tabItem {
-                    Label("系统", systemImage: "gearshape.fill")
+                    Label("设置", systemImage: "gearshape.fill")
                 }
         }
-        .accentColor(.blue)
-    }
-}
-
-struct ContentView_Previews: PreviewProvider {
-    static var previews: some View {
-        ContentView()
+        .tint(.blue)
     }
 }
