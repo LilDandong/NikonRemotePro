@@ -14,6 +14,7 @@ public class CameraViewModel: ObservableObject {
     @Published public var normalizedFocusPoint: CGPoint = CGPoint(x: 0.5, y: 0.5)
     @Published public var isFocusing: Bool = false
     @Published public var activeRecipe: NikonImagingRecipe? = nil
+    @Published public var userCustomPresets: [ExposurePreset] = []
     
     public var liveViewDecoder: LiveViewStreamDecoder {
         activeService.liveViewDecoder
@@ -32,6 +33,7 @@ public class CameraViewModel: ObservableObject {
     public init() {
         self.activeService = nikonAdapter
         setupBindings()
+        loadUserCustomPresets()
     }
     
     private func setupBindings() {
@@ -224,7 +226,7 @@ public class CameraViewModel: ObservableObject {
         }
     }
     
-    // MARK: - 曝光预设
+    // MARK: - 曝光预设与用户专属预设
     
     public func applyPreset(_ preset: ExposurePreset) {
         HapticsManager.shared.playSuccess()
@@ -236,6 +238,48 @@ public class CameraViewModel: ObservableObject {
         setWhiteBalance(preset.whiteBalance)
         setMeteringMode(preset.meteringMode)
         showToast("已应用「\(preset.name)」全套专业预设")
+    }
+    
+    /// 将当前相机全部参数保存为用户专属预设
+    public func saveCurrentAsUserPreset(name: String, icon: String = "camera.viewfinder") {
+        let newPreset = ExposurePreset(
+            id: UUID().uuidString,
+            name: name,
+            category: "我的预设",
+            icon: icon,
+            iso: cameraStatus.currentISO,
+            aperture: cameraStatus.currentAperture,
+            shutterSpeed: cameraStatus.currentShutterSpeed,
+            ev: cameraStatus.currentEV,
+            focusMode: cameraStatus.currentFocusMode,
+            whiteBalance: cameraStatus.currentWhiteBalance,
+            meteringMode: cameraStatus.currentMeteringMode
+        )
+        userCustomPresets.insert(newPreset, at: 0)
+        persistUserCustomPresets()
+        showToast("自定义预设「\(name)」已成功保存！")
+        HapticsManager.shared.playSuccess()
+    }
+    
+    /// 删除某个用户自定义预设
+    public func deleteUserPreset(id: String) {
+        userCustomPresets.removeAll { $0.id == id }
+        persistUserCustomPresets()
+        HapticsManager.shared.playDialSelection()
+        showToast("已删除该专属预设")
+    }
+    
+    private func persistUserCustomPresets() {
+        if let encoded = try? JSONEncoder().encode(userCustomPresets) {
+            UserDefaults.standard.set(encoded, forKey: "user_custom_exposure_presets")
+        }
+    }
+    
+    private func loadUserCustomPresets() {
+        if let data = UserDefaults.standard.data(forKey: "user_custom_exposure_presets"),
+           let decoded = try? JSONDecoder().decode([ExposurePreset].self, from: data) {
+            self.userCustomPresets = decoded
+        }
     }
     
     // MARK: - 尼康云创色彩配方 (Nikon Imaging Recipes)

@@ -3,23 +3,22 @@ import SwiftUI
 /// 自定义参数手动输入与高精度微调弹窗
 struct CustomParameterInputSheet: View {
     @ObservedObject var viewModel: CameraViewModel
+    @Binding var selectedParamType: CustomParamType
     @Environment(\.dismiss) private var dismiss
     
     @State private var customISOText: String = ""
     @State private var customKelvinValue: Double = 5200
     @State private var customBulbSeconds: Double = 10
     @State private var customEVValue: Double = 0.0
-    
     @State private var newPresetName: String = ""
-    @State private var selectedParamType: CustomParamType = .iso
     
-    enum CustomParamType: String, CaseIterable, Identifiable {
+    public enum CustomParamType: String, CaseIterable, Identifiable {
         case iso = "自定义 ISO"
         case kelvin = "色温 K 值"
         case bulb = "长曝光秒数"
         case ev = "精确 EV"
         case newPreset = "存为新预设"
-        var id: String { rawValue }
+        public var id: String { rawValue }
     }
     
     var body: some View {
@@ -35,7 +34,7 @@ struct CustomParameterInputSheet: View {
                 
                 List {
                     if selectedParamType == .iso {
-                        Section(header: Text("手动输入任意 ISO 数值")) {
+                        Section {
                             HStack {
                                 Text("ISO")
                                     .fontWeight(.bold)
@@ -52,9 +51,13 @@ struct CustomParameterInputSheet: View {
                                 }
                             }
                             .disabled(customISOText.isEmpty)
+                        } header: {
+                            Text("手动输入任意 ISO 数值")
+                        } footer: {
+                            Text("可手动设定扩展最低 ISO 64 或任意 1/3 EV 档位。")
                         }
                     } else if selectedParamType == .kelvin {
-                        Section(header: Text("自定义白平衡色温 (Kelvin)")) {
+                        Section {
                             VStack(alignment: .leading, spacing: 12) {
                                 HStack {
                                     Text("色温")
@@ -83,9 +86,11 @@ struct CustomParameterInputSheet: View {
                                 HapticsManager.shared.playSuccess()
                                 dismiss()
                             }
+                        } header: {
+                            Text("自定义白平衡色温 (Kelvin)")
                         }
                     } else if selectedParamType == .bulb {
-                        Section(header: Text("自定义长曝光 / B 门定时器")) {
+                        Section {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack {
                                     Text("曝光时长")
@@ -105,9 +110,13 @@ struct CustomParameterInputSheet: View {
                                 HapticsManager.shared.playSuccess()
                                 dismiss()
                             }
+                        } header: {
+                            Text("自定义长曝光 / B 门定时器")
+                        } footer: {
+                            Text("适用于星轨、水流丝绢长曝光以及黑柔减光镜慢门。")
                         }
                     } else if selectedParamType == .ev {
-                        Section(header: Text("高精度曝光补偿微调 (0.1 EV 精度)")) {
+                        Section {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack {
                                     Text("曝光补偿")
@@ -126,34 +135,37 @@ struct CustomParameterInputSheet: View {
                                 HapticsManager.shared.playSuccess()
                                 dismiss()
                             }
+                        } header: {
+                            Text("高精度曝光补偿微调 (0.1 EV 精度)")
                         }
                     } else if selectedParamType == .newPreset {
-                        Section(header: Text("将当前相机全部参数保存为新预设")) {
-                            TextField("输入预设名称 (如：我的私房人像)", text: $newPresetName)
+                        Section {
+                            TextField("输入专属预设名称 (如：我的私房人像)", text: $newPresetName)
                             
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("当前捕获参数：").font(.caption).foregroundColor(.secondary)
+                                Text("当前捕获机身全套参数：").font(.caption).foregroundColor(.secondary)
                                 Text("• 光圈：\(viewModel.cameraStatus.currentAperture.rawValue)  • 快门：\(viewModel.cameraStatus.currentShutterSpeed.rawValue)")
                                 Text("• ISO：\(viewModel.cameraStatus.currentISO.rawValue)  • EV：\(viewModel.cameraStatus.currentEV.rawValue)")
                                 Text("• 白平衡：\(viewModel.cameraStatus.currentWhiteBalance.rawValue)")
-                                Text("• 测光：\(viewModel.cameraStatus.currentMeteringMode.rawValue)")
+                                Text("• 测光模式：\(viewModel.cameraStatus.currentMeteringMode.rawValue)")
                             }
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundColor(.gray)
                             
-                            Button("保存并添加到场景预设库") {
+                            Button("保存并永久加入专属预设库") {
                                 if !newPresetName.isEmpty {
-                                    viewModel.toastMessage = "自定义预设「\(newPresetName)」已成功创建！"
-                                    HapticsManager.shared.playSuccess()
+                                    viewModel.saveCurrentAsUserPreset(name: newPresetName)
                                     dismiss()
                                 }
                             }
                             .disabled(newPresetName.isEmpty)
+                        } header: {
+                            Text("将当前相机全部参数保存为新预设")
                         }
                     }
                 }
             }
-            .navigationTitle("自定义高阶参数调节")
+            .navigationTitle("自定义参数调节")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

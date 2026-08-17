@@ -9,6 +9,7 @@ struct CameraControlView: View {
     @State private var showIntervalometer: Bool = false
     @State private var showCameraModelPicker: Bool = false
     @State private var showCustomInputSheet: Bool = false
+    @State private var customParamInputType: CustomParameterInputSheet.CustomParamType = .iso
     
     @ObservedObject private var cloudAuthService = NikonCloudAuthService.shared
     
@@ -80,6 +81,7 @@ struct CameraControlView: View {
                         }
                         
                         Button {
+                            customParamInputType = .iso
                             showCustomInputSheet = true
                         } label: {
                             Image(systemName: "slider.horizontal.2.square")
@@ -93,7 +95,7 @@ struct CameraControlView: View {
                 }
             }
             .sheet(isPresented: $showCustomInputSheet) {
-                CustomParameterInputSheet(viewModel: viewModel)
+                CustomParameterInputSheet(viewModel: viewModel, selectedParamType: $customParamInputType)
             }
             .sheet(isPresented: $showIntervalometer) {
                 IntervalometerSheet {
@@ -401,19 +403,31 @@ struct CameraControlView: View {
         .background(Color(white: 0.08))
     }
     
-    // MARK: - 曝光基础面板
+    // MARK: - 曝光基础面板 (带行内自定义按钮)
     private var exposurePanel: some View {
         VStack(spacing: 8) {
-            dialRow("ISO", value: viewModel.cameraStatus.currentISO.rawValue, items: ISOMode.allCases.map(\.rawValue)) {
+            dialRow("ISO 感光度", value: viewModel.cameraStatus.currentISO.rawValue, items: ISOMode.allCases.map(\.rawValue), customAction: {
+                customParamInputType = .iso
+                showCustomInputSheet = true
+            }) {
                 if let v = ISOMode(rawValue: $0) { viewModel.setISO(v) }
             }
-            dialRow("光圈", value: viewModel.cameraStatus.currentAperture.rawValue, items: ApertureValue.allCases.map(\.rawValue)) {
+            
+            dialRow("光圈 (F-Number)", value: viewModel.cameraStatus.currentAperture.rawValue, items: ApertureValue.allCases.map(\.rawValue)) {
                 if let v = ApertureValue(rawValue: $0) { viewModel.setAperture(v) }
             }
-            dialRow("快门", value: viewModel.cameraStatus.currentShutterSpeed.rawValue, items: ShutterSpeedValue.allCases.map(\.rawValue)) {
+            
+            dialRow("快门速度", value: viewModel.cameraStatus.currentShutterSpeed.rawValue, items: ShutterSpeedValue.allCases.map(\.rawValue), customAction: {
+                customParamInputType = .bulb
+                showCustomInputSheet = true
+            }) {
                 if let v = ShutterSpeedValue(rawValue: $0) { viewModel.setShutterSpeed(v) }
             }
-            dialRow("EV 曝光补偿", value: viewModel.cameraStatus.currentEV.rawValue, items: ExposureCompensationValue.allCases.map(\.rawValue)) {
+            
+            dialRow("EV 曝光补偿", value: viewModel.cameraStatus.currentEV.rawValue, items: ExposureCompensationValue.allCases.map(\.rawValue), customAction: {
+                customParamInputType = .ev
+                showCustomInputSheet = true
+            }) {
                 if let v = ExposureCompensationValue(rawValue: $0) { viewModel.setEV(v) }
             }
         }
@@ -504,8 +518,11 @@ struct CameraControlView: View {
                 if let v = HDRModeValue(rawValue: $0) { viewModel.setHDRMode(v) }
             }
             
-            // 白平衡转盘
-            dialRow("白平衡 (White Balance)", value: viewModel.cameraStatus.currentWhiteBalance.rawValue, items: WhiteBalanceValue.allCases.map(\.rawValue)) {
+            // 白平衡转盘 (带色温自定义按钮)
+            dialRow("白平衡 (White Balance)", value: viewModel.cameraStatus.currentWhiteBalance.rawValue, items: WhiteBalanceValue.allCases.map(\.rawValue), customAction: {
+                customParamInputType = .kelvin
+                showCustomInputSheet = true
+            }) {
                 if let v = WhiteBalanceValue(rawValue: $0) { viewModel.setWhiteBalance(v) }
             }
             
@@ -655,54 +672,141 @@ struct CameraControlView: View {
         }
     }
     
-    // MARK: - 场景预设面板 (15 大全场景)
+    // MARK: - 场景预设面板 (含用户专属自定义预设与15大官方预设)
     private var presetPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("全场景专业摄影配置 (15 款)", systemImage: "sparkles.square.filled.on.square")
+        VStack(alignment: .leading, spacing: 14) {
+            // 1. 保存当前设置为我的专属预设
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("我的专属自定义预设", systemImage: "person.crop.circle.badge.plus")
+                        .font(.caption)
+                        .fontWeight(.bold)
+                        .foregroundColor(.yellow)
+                    Spacer()
+                    Text("共 \(viewModel.userCustomPresets.count) 个")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                }
+                
+                Button {
+                    customParamInputType = .newPreset
+                    showCustomInputSheet = true
+                } label: {
+                    HStack {
+                        Image(systemName: "plus.circle.fill")
+                        Text("➕ 将当前相机全部参数保存为我的预设")
+                            .fontWeight(.bold)
+                    }
                     .font(.caption)
-                    .fontWeight(.bold)
-                    .foregroundColor(.cyan)
-                Spacer()
-                Text("一键全参数自动设定")
-                    .font(.system(size: 10))
-                    .foregroundColor(.secondary)
-            }
-            
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 105))], spacing: 10) {
-                ForEach(ExposurePreset.presets) { preset in
-                    Button {
-                        viewModel.applyPreset(preset)
-                    } label: {
-                        VStack(spacing: 6) {
-                            HStack {
-                                Text(preset.category)
-                                    .font(.system(size: 8, weight: .bold))
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1)
-                                    .background(Color.cyan.opacity(0.2))
-                                    .foregroundColor(.cyan)
-                                    .cornerRadius(3)
-                                Spacer()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color.yellow.opacity(0.2))
+                    .foregroundColor(.yellow)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.yellow.opacity(0.4), lineWidth: 1))
+                    .cornerRadius(8)
+                }
+                
+                // 用户保存的预设卡片列表
+                if !viewModel.userCustomPresets.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 105))], spacing: 8) {
+                        ForEach(viewModel.userCustomPresets) { userPreset in
+                            Button {
+                                viewModel.applyPreset(userPreset)
+                            } label: {
+                                VStack(spacing: 5) {
+                                    HStack {
+                                        Text("自定义")
+                                            .font(.system(size: 8, weight: .bold))
+                                            .padding(.horizontal, 4)
+                                            .padding(.vertical, 1)
+                                            .background(Color.yellow.opacity(0.2))
+                                            .foregroundColor(.yellow)
+                                            .cornerRadius(3)
+                                        Spacer()
+                                        Button {
+                                            viewModel.deleteUserPreset(id: userPreset.id)
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 9))
+                                                .foregroundColor(.red.opacity(0.8))
+                                        }
+                                    }
+                                    
+                                    Image(systemName: userPreset.icon)
+                                        .font(.system(size: 20))
+                                        .foregroundColor(.yellow)
+                                    
+                                    Text(userPreset.name)
+                                        .font(.caption)
+                                        .fontWeight(.bold)
+                                        .foregroundColor(.white)
+                                        .lineLimit(1)
+                                    
+                                    Text("\(userPreset.aperture.rawValue)  \(userPreset.shutterSpeed.rawValue)")
+                                        .font(.system(size: 8, design: .monospaced))
+                                        .foregroundColor(.gray)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(8)
+                                .background(Color(white: 0.16))
+                                .cornerRadius(8)
                             }
-                            
-                            Image(systemName: preset.icon)
-                                .font(.system(size: 22))
-                                .foregroundColor(.cyan)
-                            
-                            Text(preset.name)
-                                .font(.caption)
-                                .fontWeight(.bold)
-                                .foregroundColor(.white)
-                            
-                            Text("\(preset.aperture.rawValue)  \(preset.shutterSpeed.rawValue)")
-                                .font(.system(size: 9, design: .monospaced))
-                                .foregroundColor(.gray)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(10)
-                        .background(Color(white: 0.14))
-                        .cornerRadius(10)
+                    }
+                }
+            }
+            .padding(10)
+            .background(Color(white: 0.12))
+            .cornerRadius(10)
+            
+            // 2. 官方 15 大经典场景预设
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("官方大师场景预设 (15 款)", systemImage: "sparkles.square.filled.on.square")
+                        .font(.caption)
+                        .fontWeight(.bold)
+                        .foregroundColor(.cyan)
+                    Spacer()
+                    Text("一键全参数自动设定")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                }
+                
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 105))], spacing: 10) {
+                    ForEach(ExposurePreset.presets) { preset in
+                        Button {
+                            viewModel.applyPreset(preset)
+                        } label: {
+                            VStack(spacing: 6) {
+                                HStack {
+                                    Text(preset.category)
+                                        .font(.system(size: 8, weight: .bold))
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 1)
+                                        .background(Color.cyan.opacity(0.2))
+                                        .foregroundColor(.cyan)
+                                        .cornerRadius(3)
+                                    Spacer()
+                                }
+                                
+                                Image(systemName: preset.icon)
+                                    .font(.system(size: 22))
+                                    .foregroundColor(.cyan)
+                                
+                                Text(preset.name)
+                                    .font(.caption)
+                                    .fontWeight(.bold)
+                                    .foregroundColor(.white)
+                                
+                                Text("\(preset.aperture.rawValue)  \(preset.shutterSpeed.rawValue)")
+                                    .font(.system(size: 9, design: .monospaced))
+                                    .foregroundColor(.gray)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(10)
+                            .background(Color(white: 0.14))
+                            .cornerRadius(10)
+                        }
                     }
                 }
             }
@@ -738,14 +842,39 @@ struct CameraControlView: View {
         }
     }
     
-    // MARK: - 转盘选择器
-    private func dialRow(_ title: String, value: String, items: [String], onSelect: @escaping (String) -> Void) -> some View {
+    // MARK: - 转盘选择器 (行内带自定义输入按钮)
+    private func dialRow(
+        _ title: String,
+        value: String,
+        items: [String],
+        customAction: (() -> Void)? = nil,
+        onSelect: @escaping (String) -> Void
+    ) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(title)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(.gray)
+                
                 Spacer()
+                
+                if let action = customAction {
+                    Button {
+                        action()
+                    } label: {
+                        HStack(spacing: 2) {
+                            Image(systemName: "pencil")
+                            Text("自定义")
+                        }
+                        .font(.system(size: 9, weight: .bold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.cyan.opacity(0.2))
+                        .foregroundColor(.cyan)
+                        .cornerRadius(4)
+                    }
+                }
+                
                 Text(value)
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundColor(.cyan)

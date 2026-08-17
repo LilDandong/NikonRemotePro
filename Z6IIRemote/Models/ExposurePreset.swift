@@ -1,7 +1,7 @@
 import Foundation
 
 /// 曝光预设 — 一键套用常用拍摄场景的专业参数组合
-public struct ExposurePreset: Identifiable {
+public struct ExposurePreset: Identifiable, Codable, Hashable {
     public let id: String
     public let name: String
     public let category: String
