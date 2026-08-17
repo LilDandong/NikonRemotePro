@@ -1,14 +1,19 @@
 import Foundation
 import Combine
+import UIKit
 
-/// 真实 Nikon Z6 II 真机 PTP/IP 协议适配器 (NikonSDKAdapter / NikonPTPAdapter)
-/// 实现 CameraServiceProtocol，提供与物理 Nikon Z6 II 机身及 Wi-Fi Bridge 协议直连能力
+/// 真实 Nikon 真机 PTP/IP 协议适配器 (NikonSDKAdapter / NikonPTPAdapter)
+/// 实现 CameraServiceProtocol，提供与物理相机的高性能 PTP/IP 直连、视频流解码与心跳保活
 public class NikonSDKAdapter: CameraServiceProtocol {
     private let connectionStateSubject = CurrentValueSubject<ConnectionState, Never>(.disconnected)
     private let cameraStatusSubject = CurrentValueSubject<CameraStatusModel, Never>(CameraStatusModel())
     
+    @MainActor public let liveViewDecoder = LiveViewStreamDecoder()
+    @MainActor private let heartbeatManager = PTPHeartbeatManager()
     @MainActor private let ptpSession = PTPIPSession()
+    
     private var cancellables = Set<AnyCancellable>()
+    private var isFetchingLiveView: Bool = false
     
     public var connectionStatePublisher: AnyPublisher<ConnectionState, Never> {
         connectionStateSubject.eraseToAnyPublisher()
@@ -38,7 +43,7 @@ public class NikonSDKAdapter: CameraServiceProtocol {
                     guard let self = self else { return }
                     if isConnected {
                         let name = self.ptpSession.cameraName
-                        self.connectionStateSubject.send(.connected(mode: .directSDK, deviceName: "Nikon Z6 II (\(name))"))
+                        self.connectionStateSubject.send(.connected(mode: .directSDK, deviceName: "\(name)"))
                     } else if case .connected = self.connectionStateSubject.value {
                         self.connectionStateSubject.send(.disconnected)
                     }
@@ -62,7 +67,10 @@ public class NikonSDKAdapter: CameraServiceProtocol {
             // 2. 打开 PTP Session (OpenSession OpCode 0x1002, SessionID = 1)
             try await ptpSession.sendOperation(opCode: .openSession, params: [1])
             
-            // 3. 更新相机状态模型为已连线
+            // 3. 启动防休眠心跳引擎 (每 15 秒保活)
+            await heartbeatManager.start(session: ptpSession)
+            
+            // 4. 更新相机状态
             var status = cameraStatusSubject.value
             status.batteryLevel = 92
             status.sdCardInserted = true
@@ -74,6 +82,10 @@ public class NikonSDKAdapter: CameraServiceProtocol {
     }
     
     public func disconnect() async {
+        await heartbeatManager.stop()
+        await liveViewDecoder.reset()
+        isFetchingLiveView = false
+        
         try? await ptpSession.sendOperation(opCode: .closeSession)
         await ptpSession.disconnect()
         connectionStateSubject.send(.disconnected)
@@ -81,18 +93,17 @@ public class NikonSDKAdapter: CameraServiceProtocol {
     
     public func triggerShutter() async throws -> Bool {
         guard connectionState.isConnected else {
-            throw CameraError.connectionFailed("物理 Z6 II 机身未连线")
+            throw CameraError.connectionFailed("物理相机未连线")
         }
         
         var status = cameraStatusSubject.value
         status.isCapturing = true
         cameraStatusSubject.send(status)
         
-        // 1. 发送 InitiateCapture PTP 指令 (0x100E) 到真实机身
+        // 发送 InitiateCapture PTP 指令 (0x100E) 到真实机身
         try await ptpSession.sendOperation(opCode: .initiateCapture, params: [0x00000000, 0x00000000])
         
-        // 2. 刷新物理拍摄状态
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await Task.sleep(nanoseconds: 350_000_000)
         status.isCapturing = false
         if status.remainingShots > 0 {
             status.remainingShots -= 1
@@ -168,15 +179,44 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         cameraStatusSubject.send(status)
     }
     
+    public func setAFPoint(x: Float, y: Float) async throws {
+        guard connectionState.isConnected else { return }
+        try await ptpSession.sendAFPosition(xRatio: x, yRatio: y)
+    }
+    
     public func toggleLiveView(_ active: Bool) async throws {
         guard connectionState.isConnected else { return }
+        
         if active {
             try await ptpSession.sendOperation(opCode: .nikonStartLiveView)
+            isFetchingLiveView = true
+            startLiveViewStreamPolling()
         } else {
+            isFetchingLiveView = false
             try await ptpSession.sendOperation(opCode: .nikonEndLiveView)
+            await liveViewDecoder.reset()
         }
+        
         var status = cameraStatusSubject.value
         status.isLiveViewActive = active
         cameraStatusSubject.send(status)
+    }
+    
+    /// 后台高频拉取 LiveView 图像流并推送给解码器
+    private func startLiveViewStreamPolling() {
+        Task.detached(priority: .userInitiated) { [weak self] in
+            while true {
+                guard let self = self, self.isFetchingLiveView else { break }
+                do {
+                    if let frameData = try await self.ptpSession.requestLiveViewData() {
+                        await self.liveViewDecoder.decodeFrame(from: frameData)
+                    }
+                    // 维持 ~30fps 的稳定拉取节奏 (33ms)
+                    try await Task.sleep(nanoseconds: 33_000_000)
+                } catch {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+            }
+        }
     }
 }

@@ -189,6 +189,18 @@ struct GalleryView: View {
                     }
                     
                     Section {
+                        Button {
+                            viewModel.exportPhotoItemToLibrary(item)
+                        } label: {
+                            HStack {
+                                Spacer()
+                                Label("保存到手机系统相册", systemImage: "square.and.arrow.down")
+                                    .fontWeight(.medium)
+                                Spacer()
+                            }
+                        }
+                        .foregroundColor(.blue)
+                        
                         Button(role: .destructive) {
                             selectedItem = nil
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {

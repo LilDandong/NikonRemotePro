@@ -157,6 +157,41 @@ public class PTPIPSession: ObservableObject {
         }
     }
     
+    /// 拉取一帧尼康 LiveView 数据
+    public func requestLiveViewData() async throws -> Data? {
+        guard isConnected, let connection = commandConnection else { return nil }
+        
+        let tID = nextTransactionID()
+        let packet = PTPPacket.makeOperationRequest(opCode: .nikonGetLiveViewImage, transactionID: tID, params: [0])
+        let sendData = packet.serialize()
+        
+        return try await withCheckedThrowingContinuation { continuation in
+            connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                if let error = error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                self?.receivePacket { recvPacket, recvError in
+                    if let recvError = recvError {
+                        continuation.resume(throwing: recvError)
+                    } else if let recvPacket = recvPacket {
+                        continuation.resume(returning: recvPacket.payload)
+                    } else {
+                        continuation.resume(returning: nil)
+                    }
+                }
+            }))
+        }
+    }
+    
+    /// 发送对焦点坐标 (归一化 0.0~1.0 转换为相机像素坐标)
+    public func sendAFPosition(xRatio: Float, yRatio: Float) async throws {
+        guard isConnected else { return }
+        let normX = UInt32(min(max(xRatio, 0.0), 1.0) * 1000.0)
+        let normY = UInt32(min(max(yRatio, 0.0), 1.0) * 1000.0)
+        try await sendOperation(opCode: .nikonEndLiveView, params: [normX, normY])
+    }
+    
     /// 接收一个完整 PTP/IP 报文
     private func receivePacket(completion: @escaping (PTPPacket?, Error?) -> Void) {
         guard let connection = commandConnection else {

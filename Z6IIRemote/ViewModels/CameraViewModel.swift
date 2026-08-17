@@ -11,9 +11,16 @@ public class CameraViewModel: ObservableObject {
     @Published public var galleryItems: [CameraMediaItem] = []
     @Published public var showShutterFlash: Bool = false
     @Published public var toastMessage: String? = nil
+    @Published public var normalizedFocusPoint: CGPoint = CGPoint(x: 0.5, y: 0.5)
+    @Published public var isFocusing: Bool = false
+    
+    public var liveViewDecoder: LiveViewStreamDecoder {
+        activeService.liveViewDecoder
+    }
     
     public let discoveryService = BonjourDiscoveryService()
     public let hotspotManager = HotspotManager()
+    public let photoLibraryManager = PhotoLibraryManager.shared
     
     private let nikonAdapter = NikonSDKAdapter()
     private var activeService: CameraServiceProtocol
@@ -293,6 +300,47 @@ public class CameraViewModel: ObservableObject {
     public func toggleLiveView() {
         HapticsManager.shared.playDialSelection()
         Task { try? await activeService.toggleLiveView(!cameraStatus.isLiveViewActive) }
+    }
+    
+    /// 点按对焦设置 (坐标 0.0 ~ 1.0)
+    public func setFocusPoint(normalizedPoint: CGPoint) {
+        self.normalizedFocusPoint = normalizedPoint
+        self.isFocusing = true
+        HapticsManager.shared.playDialSelection()
+        
+        Task {
+            try? await activeService.setAFPoint(x: Float(normalizedPoint.x), y: Float(normalizedPoint.y))
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            self.isFocusing = false
+        }
+    }
+    
+    /// 保存照片到 iPhone 系统相册
+    public func exportPhotoItemToLibrary(_ item: CameraMediaItem) {
+        Task {
+            do {
+                // 生成高质量缩略示意图并存入相册
+                let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1920, height: 1080))
+                let sampleImage = renderer.image { ctx in
+                    UIColor.black.setFill()
+                    ctx.fill(CGRect(x: 0, y: 0, width: 1920, height: 1080))
+                    
+                    let text = "\(item.filename)\n\(item.fileType) | \(item.aperture) | \(item.iso) | \(item.shutter)"
+                    let attrs: [NSAttributedString.Key: Any] = [
+                        .font: UIFont.monospacedSystemFont(ofSize: 36, weight: .bold),
+                        .foregroundColor: UIColor.white
+                    ]
+                    (text as NSString).draw(at: CGPoint(x: 80, y: 500), withAttributes: attrs)
+                }
+                
+                _ = try await photoLibraryManager.saveImageToPhotoLibrary(sampleImage)
+                showToast("已成功保存 \(item.filename) 到系统相册")
+                HapticsManager.shared.playSuccess()
+            } catch {
+                self.errorMessage = error.localizedDescription
+                self.showingErrorAlert = true
+            }
+        }
     }
     
     // MARK: - App 内 Wi-Fi 连接

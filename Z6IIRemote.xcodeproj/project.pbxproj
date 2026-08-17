@@ -28,6 +28,9 @@
 		B1000021 /* GalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000021 /* GalleryView.swift */; };
 		B1000022 /* ExposurePreset.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000022 /* ExposurePreset.swift */; };
 		B1000023 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000023 /* OnboardingView.swift */; };
+		B1000024 /* LiveViewStreamDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000024 /* LiveViewStreamDecoder.swift */; };
+		B1000025 /* PhotoLibraryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000025 /* PhotoLibraryManager.swift */; };
+		B1000026 /* PTPHeartbeatManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000026 /* PTPHeartbeatManager.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -54,6 +57,9 @@
 		F1000021 /* GalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryView.swift; sourceTree = "<group>"; };
 		F1000022 /* ExposurePreset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExposurePreset.swift; sourceTree = "<group>"; };
 		F1000023 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
+		F1000024 /* LiveViewStreamDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveViewStreamDecoder.swift; sourceTree = "<group>"; };
+		F1000025 /* PhotoLibraryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLibraryManager.swift; sourceTree = "<group>"; };
+		F1000026 /* PTPHeartbeatManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTPHeartbeatManager.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -108,6 +114,7 @@
 				F1000007 /* NikonAdapter.swift */,
 				F1000016 /* HotspotManager.swift */,
 				F1000018 /* HapticsManager.swift */,
+				F1000025 /* PhotoLibraryManager.swift */,
 				A10000000000000000000020 /* PTPIP */,
 			);
 			path = Core;
@@ -148,6 +155,8 @@
 				F1000013 /* NikonPTPCodes.swift */,
 				F1000014 /* PTPPacket.swift */,
 				F1000015 /* PTPIPSession.swift */,
+				F1000024 /* LiveViewStreamDecoder.swift */,
+				F1000026 /* PTPHeartbeatManager.swift */,
 			);
 			path = PTPIP;
 			sourceTree = "<group>";
@@ -250,6 +259,9 @@
 				B1000021 /* GalleryView.swift in Sources */,
 				B1000022 /* ExposurePreset.swift in Sources */,
 				B1000023 /* OnboardingView.swift in Sources */,
+				B1000024 /* LiveViewStreamDecoder.swift in Sources */,
+				B1000025 /* PhotoLibraryManager.swift in Sources */,
+				B1000026 /* PTPHeartbeatManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

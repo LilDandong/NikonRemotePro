@@ -65,4 +65,10 @@ public protocol CameraServiceProtocol: AnyObject {
     
     /// 开启/关闭 LiveView
     func toggleLiveView(_ active: Bool) async throws
+    
+    /// 点按设置对焦点 (0.0~1.0 比例坐标)
+    func setAFPoint(x: Float, y: Float) async throws
+    
+    /// LiveView 图像流解码器
+    var liveViewDecoder: LiveViewStreamDecoder { get }
 }

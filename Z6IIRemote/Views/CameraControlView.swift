@@ -149,24 +149,51 @@ struct CameraControlView: View {
             
             if viewModel.cameraStatus.isLiveViewActive {
                 GeometryReader { geo in
-                    Path { path in
-                        let w = geo.size.width, h = geo.size.height
-                        for i in 1...2 {
-                            let x = w * CGFloat(i) / 3
-                            path.move(to: CGPoint(x: x, y: 0))
-                            path.addLine(to: CGPoint(x: x, y: h))
-                            let y = h * CGFloat(i) / 3
-                            path.move(to: CGPoint(x: 0, y: y))
-                            path.addLine(to: CGPoint(x: w, y: y))
+                    ZStack {
+                        // 1. 真实视频帧流渲染 (若无则显示暗房黑底)
+                        if let frame = viewModel.liveViewDecoder.currentFrame {
+                            Image(uiImage: frame)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: geo.size.width, height: geo.size.height)
                         }
+                        
+                        // 2. 九宫格辅助线
+                        Path { path in
+                            let w = geo.size.width, h = geo.size.height
+                            for i in 1...2 {
+                                let x = w * CGFloat(i) / 3
+                                path.move(to: CGPoint(x: x, y: 0))
+                                path.addLine(to: CGPoint(x: x, y: h))
+                                let y = h * CGFloat(i) / 3
+                                path.move(to: CGPoint(x: 0, y: y))
+                                path.addLine(to: CGPoint(x: w, y: y))
+                            }
+                        }
+                        .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
+                        
+                        // 3. 动态对焦点 (跟随手指点按位置平滑移动)
+                        RoundedRectangle(cornerRadius: 2)
+                            .stroke(viewModel.isFocusing ? Color.yellow : Color.green, lineWidth: 1.5)
+                            .frame(width: 44, height: 44)
+                            .scaleEffect(viewModel.isFocusing ? 1.25 : 1.0)
+                            .position(
+                                x: viewModel.normalizedFocusPoint.x * geo.size.width,
+                                y: viewModel.normalizedFocusPoint.y * geo.size.height
+                            )
+                            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: viewModel.normalizedFocusPoint)
+                            .animation(.easeInOut(duration: 0.2), value: viewModel.isFocusing)
                     }
-                    .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onEnded { value in
+                                let normX = value.location.x / geo.size.width
+                                let normY = value.location.y / geo.size.height
+                                viewModel.setFocusPoint(normalizedPoint: CGPoint(x: normX, y: normY))
+                            }
+                    )
                 }
-                
-                // 中心对焦框
-                RoundedRectangle(cornerRadius: 2)
-                    .stroke(Color.green, lineWidth: 1.5)
-                    .frame(width: 44, height: 44)
                 
                 // 直方图与 REC 录像计时指示
                 VStack {
