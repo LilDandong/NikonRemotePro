@@ -27,6 +27,11 @@ public class HapticsManager {
         impactFeedbackMedium.impactOccurred()
     }
     
+    /// 轻度碰撞反馈 (断开、切换等)
+    public func playImpact() {
+        impactFeedbackLight.impactOccurred()
+    }
+    
     /// 成功通知提示
     public func playSuccess() {
         notificationFeedback.notificationOccurred(.success)

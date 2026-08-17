@@ -27,6 +27,7 @@ struct GalleryView: View {
     @State private var isEditMode: Bool = false
     @State private var selectedItems: Set<UUID> = []
     @State private var zoomingItem: CameraMediaItem? = nil
+    @State private var showBatchDeleteConfirm: Bool = false
     
     private let columns = [GridItem(.adaptive(minimum: 105, maximum: 150))]
     
@@ -52,9 +53,23 @@ struct GalleryView: View {
                     }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
+                    if isEditMode {
+                        Button {
+                            if selectedItems.count == viewModel.galleryItems.count {
+                                selectedItems.removeAll()
+                            } else {
+                                selectedItems = Set(viewModel.galleryItems.map { $0.id })
+                            }
+                        } label: {
+                            Text(selectedItems.count == viewModel.galleryItems.count ? "取消全选" : "全选")
+                                .font(.caption)
+                        }
+                    }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
                     if isEditMode && !selectedItems.isEmpty {
                         Button(role: .destructive) {
-                            deleteSelectedItems()
+                            showBatchDeleteConfirm = true
                         } label: {
                             Label("删除 (\(selectedItems.count))", systemImage: "trash")
                                 .foregroundColor(.red)
@@ -79,6 +94,14 @@ struct GalleryView: View {
                 Button("取消", role: .cancel) {}
             } message: { item in
                 Text("确定要删除 \(item.filename) 吗？此操作不可撤销。")
+            }
+            .alert("批量删除确认", isPresented: $showBatchDeleteConfirm) {
+                Button("删除 \(selectedItems.count) 张", role: .destructive) {
+                    deleteSelectedItems()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("确定要删除选中的 \(selectedItems.count) 张照片吗？此操作不可撤销。")
             }
         }
     }
@@ -232,9 +255,10 @@ struct GalleryView: View {
                         .foregroundColor(.green)
                         
                         Button(role: .destructive) {
+                            itemToDelete = item
                             selectedItem = nil
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                viewModel.deleteGalleryItem(item)
+                                showingDeleteConfirm = true
                             }
                         } label: {
                             HStack {

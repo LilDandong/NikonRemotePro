@@ -9,7 +9,11 @@ struct CameraControlView: View {
     @State private var showIntervalometer: Bool = false
     @State private var showCameraModelPicker: Bool = false
     @State private var showCustomInputSheet: Bool = false
+    @State private var showFullscreenMonitor: Bool = false
+    @State private var isShutterPressed: Bool = false
     @State private var customParamInputType: CustomParameterInputSheet.CustomParamType = .iso
+    
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     
     @ObservedObject private var cloudAuthService = NikonCloudAuthService.shared
     
@@ -113,6 +117,19 @@ struct CameraControlView: View {
                 Button("确定", role: .cancel) {}
             } message: {
                 Text(viewModel.errorMessage ?? "")
+            }
+            .fullScreenCover(isPresented: $showFullscreenMonitor) {
+                FullscreenMonitorView(viewModel: viewModel)
+            }
+            .onChange(of: verticalSizeClass) { newValue in
+                // 手机横过来时 verticalSizeClass 变为 .compact，自动进入全屏监看
+                if newValue == .compact && viewModel.cameraStatus.isLiveViewActive {
+                    showFullscreenMonitor = true
+                }
+                // 竖回来时自动退出
+                if newValue == .regular {
+                    showFullscreenMonitor = false
+                }
             }
         }
     }
@@ -271,7 +288,7 @@ struct CameraControlView: View {
                     Spacer()
                 }
                 
-                // 底部曝光参数浮标 (带白平衡与测光状态)
+                // 底部曝光参数浮标 + 全屏监看入口
                 VStack {
                     Spacer()
                     HStack(spacing: 8) {
@@ -279,9 +296,23 @@ struct CameraControlView: View {
                         paramBadge(viewModel.cameraStatus.currentShutterSpeed.rawValue, color: .cyan)
                         paramBadge(viewModel.cameraStatus.currentISO.rawValue, color: .yellow)
                         paramBadge(viewModel.cameraStatus.currentEV.rawValue, color: .green)
-                        paramBadge(viewModel.cameraStatus.currentWhiteBalance.icon, isIcon: true, color: .blue)
+                        
+                        Spacer()
+                        
+                        // 手动全屏监看按钮
+                        Button {
+                            showFullscreenMonitor = true
+                        } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 12, weight: .bold))
+                                .padding(6)
+                                .background(Color.white.opacity(0.2))
+                                .foregroundColor(.white)
+                                .cornerRadius(5)
+                        }
                     }
-                    .padding(.bottom, 8)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 6)
                 }
             } else {
                 VStack(spacing: 10) {
@@ -323,6 +354,7 @@ struct CameraControlView: View {
     private var modeToolbar: some View {
         HStack(spacing: 0) {
             Button {
+                HapticsManager.shared.playDialSelection()
                 viewModel.toggleCaptureMode()
             } label: {
                 Label(viewModel.cameraStatus.captureMode.rawValue, systemImage: viewModel.cameraStatus.captureMode.iconName)
@@ -335,6 +367,7 @@ struct CameraControlView: View {
             
             HStack(spacing: 18) {
                 Button {
+                    HapticsManager.shared.playDialSelection()
                     showHistogram.toggle()
                 } label: {
                     Image(systemName: "chart.bar.fill")
@@ -342,6 +375,7 @@ struct CameraControlView: View {
                 }
                 
                 Button {
+                    HapticsManager.shared.playDialSelection()
                     showLevelHorizon.toggle()
                 } label: {
                     Image(systemName: "gyroscope")
@@ -356,6 +390,7 @@ struct CameraControlView: View {
                 }
                 
                 Button {
+                    HapticsManager.shared.playDialSelection()
                     showIntervalometer = true
                 } label: {
                     Image(systemName: "timer")
@@ -881,21 +916,30 @@ struct CameraControlView: View {
                     .lineLimit(1)
             }
             
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 5) {
-                    ForEach(items, id: \.self) { item in
-                        Button {
-                            onSelect(item)
-                        } label: {
-                            Text(item)
-                                .font(.system(size: 11, weight: item == value ? .bold : .regular, design: .monospaced))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(item == value ? Color.cyan : Color(white: 0.15))
-                                .foregroundColor(item == value ? .black : .white)
-                                .cornerRadius(6)
+            ScrollViewReader { scrollProxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(items, id: \.self) { item in
+                            Button {
+                                onSelect(item)
+                            } label: {
+                                Text(item)
+                                    .font(.system(size: 11, weight: item == value ? .bold : .regular, design: .monospaced))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(item == value ? Color.cyan : Color(white: 0.15))
+                                    .foregroundColor(item == value ? .black : .white)
+                                    .cornerRadius(6)
+                            }
+                            .id(item)
                         }
                     }
+                }
+                .onAppear {
+                    withAnimation { scrollProxy.scrollTo(value, anchor: .center) }
+                }
+                .onChange(of: value) { newValue in
+                    withAnimation(.easeInOut(duration: 0.3)) { scrollProxy.scrollTo(newValue, anchor: .center) }
                 }
             }
         }
@@ -924,7 +968,7 @@ struct CameraControlView: View {
                 if viewModel.connectionState.isConnected {
                     viewModel.handlePrimaryCaptureAction()
                 } else {
-                    viewModel.errorMessage = "请先在「连接」页面连接相机"
+                    viewModel.errorMessage = "请先连接相机"
                     viewModel.showingErrorAlert = true
                 }
             } label: {
@@ -962,8 +1006,27 @@ struct CameraControlView: View {
                 }
             }
             .opacity(viewModel.connectionState.isConnected ? 1.0 : 0.35)
-            .scaleEffect(viewModel.cameraStatus.isCapturing || viewModel.cameraStatus.isRecordingVideo ? 0.95 : 1.0)
+            .scaleEffect(isShutterPressed ? 0.92 : (viewModel.cameraStatus.isCapturing || viewModel.cameraStatus.isRecordingVideo ? 0.95 : 1.0))
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        withAnimation(.interactiveSpring()) { isShutterPressed = true }
+                    }
+                    .onEnded { _ in
+                        withAnimation(.interactiveSpring()) { isShutterPressed = false }
+                    }
+            )
             .animation(.easeInOut(duration: 0.15), value: viewModel.cameraStatus.isRecordingVideo)
+            .overlay(
+                viewModel.cameraStatus.isRecordingVideo ?
+                    Circle()
+                        .stroke(Color.red.opacity(0.6), lineWidth: 2)
+                        .frame(width: 80, height: 80)
+                        .scaleEffect(viewModel.cameraStatus.isRecordingVideo ? 1.2 : 1.0)
+                        .opacity(viewModel.cameraStatus.isRecordingVideo ? 0 : 1)
+                        .animation(.easeInOut(duration: 1.0).repeatForever(autoreverses: false), value: viewModel.cameraStatus.isRecordingVideo)
+                    : nil
+            )
             
             Button {
                 showIntervalometer = true

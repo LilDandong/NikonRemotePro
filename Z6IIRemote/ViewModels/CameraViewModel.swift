@@ -63,27 +63,49 @@ public class CameraViewModel: ObservableObject {
     
     // MARK: - 自动重连
     
+    private var reconnectAttempt: Int = 0
+    private let maxReconnectAttempts: Int = 3
+    
     private func attemptAutoReconnect() {
         guard let device = lastConnectedDevice else { return }
-        showToast("连接断开，正在尝试自动重连...")
+        reconnectAttempt = 0
+        performReconnect(device: device)
+    }
+    
+    private func performReconnect(device: DiscoveredDevice) {
+        reconnectAttempt += 1
+        guard reconnectAttempt <= maxReconnectAttempts else {
+            showToast("自动重连失败 (已尝试 \(maxReconnectAttempts) 次)，请手动连接")
+            HapticsManager.shared.playError()
+            return
+        }
+        
+        let delay = UInt64(pow(2.0, Double(reconnectAttempt))) * 1_000_000_000
+        showToast("连接断开，正在重连 [\(reconnectAttempt)/\(maxReconnectAttempts)]...")
+        
         Task {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(nanoseconds: delay)
             guard !connectionState.isConnected else { return }
             do {
                 try await activeService.connect(to: device)
                 showToast("自动重连成功")
                 HapticsManager.shared.playSuccess()
+                reconnectAttempt = 0
             } catch {
-                showToast("自动重连失败，请手动连接")
+                performReconnect(device: device)
             }
         }
     }
     
+    private var toastGeneration: Int = 0
+    
     private func showToast(_ message: String) {
+        toastGeneration += 1
+        let currentGen = toastGeneration
         toastMessage = message
         Task {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
-            if toastMessage == message {
+            if toastGeneration == currentGen {
                 toastMessage = nil
             }
         }
@@ -116,6 +138,7 @@ public class CameraViewModel: ObservableObject {
     
     public func disconnect() {
         lastConnectedDevice = nil
+        HapticsManager.shared.playImpact()
         Task {
             await activeService.disconnect()
             showToast("已断开连接")
@@ -329,27 +352,42 @@ public class CameraViewModel: ObservableObject {
     
     public func setISO(_ iso: ISOMode) {
         HapticsManager.shared.playDialSelection()
-        Task { try? await activeService.setISO(iso) }
+        Task {
+            do { try await activeService.setISO(iso) }
+            catch { showToast("ISO 设置失败: \(error.localizedDescription)") }
+        }
     }
     
     public func setAperture(_ aperture: ApertureValue) {
         HapticsManager.shared.playDialSelection()
-        Task { try? await activeService.setAperture(aperture) }
+        Task {
+            do { try await activeService.setAperture(aperture) }
+            catch { showToast("光圈设置失败: \(error.localizedDescription)") }
+        }
     }
     
     public func setShutterSpeed(_ speed: ShutterSpeedValue) {
         HapticsManager.shared.playDialSelection()
-        Task { try? await activeService.setShutterSpeed(speed) }
+        Task {
+            do { try await activeService.setShutterSpeed(speed) }
+            catch { showToast("快门设置失败: \(error.localizedDescription)") }
+        }
     }
     
     public func setEV(_ ev: ExposureCompensationValue) {
         HapticsManager.shared.playDialSelection()
-        Task { try? await activeService.setEV(ev) }
+        Task {
+            do { try await activeService.setEV(ev) }
+            catch { showToast("EV 设置失败: \(error.localizedDescription)") }
+        }
     }
     
     public func setFocusMode(_ mode: FocusModeValue) {
         HapticsManager.shared.playDialSelection()
-        Task { try? await activeService.setFocusMode(mode) }
+        Task {
+            do { try await activeService.setFocusMode(mode) }
+            catch { showToast("对焦模式设置失败: \(error.localizedDescription)") }
+        }
     }
     
     public func setWhiteBalance(_ wb: WhiteBalanceValue) {
@@ -442,9 +480,16 @@ public class CameraViewModel: ObservableObject {
         HapticsManager.shared.playDialSelection()
         
         Task {
-            try? await activeService.setAFPoint(x: Float(normalizedPoint.x), y: Float(normalizedPoint.y))
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            self.isFocusing = false
+            do {
+                try await activeService.setAFPoint(x: Float(normalizedPoint.x), y: Float(normalizedPoint.y))
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                self.isFocusing = false
+                HapticsManager.shared.playSuccess() // 合焦成功反馈
+            } catch {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                self.isFocusing = false
+                HapticsManager.shared.playError() // 合焦失败反馈
+            }
         }
     }
     

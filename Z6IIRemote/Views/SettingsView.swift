@@ -3,6 +3,12 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var viewModel: CameraViewModel
     
+    @AppStorage("keepScreenAwake") private var keepScreenAwake: Bool = true
+    @AppStorage("enableHaptics") private var enableHaptics: Bool = true
+    @AppStorage("autoSaveToLibrary") private var autoSaveToLibrary: Bool = false
+    @State private var showLogoutConfirm: Bool = false
+    @State private var showResetConfirm: Bool = false
+    
     var body: some View {
         NavigationView {
             List {
@@ -43,7 +49,7 @@ struct SettingsView: View {
                         }
                         
                         Button {
-                            NikonCloudAuthService.shared.disconnectNikonCloud()
+                            showLogoutConfirm = true
                         } label: {
                             Label("退出尼康云创登录", systemImage: "rectangle.portrait.and.arrow.right")
                                 .foregroundColor(.red)
@@ -74,12 +80,27 @@ struct SettingsView: View {
                     }
                     
                     Button {
-                        viewModel.disconnect()
-                        viewModel.stopDiscovery()
-                        viewModel.startDiscovery()
+                        showResetConfirm = true
                     } label: {
                         Label("重置连接", systemImage: "arrow.counterclockwise")
                             .foregroundColor(.red)
+                    }
+                }
+                
+                Section("偏好设置") {
+                    Toggle(isOn: $keepScreenAwake) {
+                        Label("保持屏幕常亮", systemImage: "sun.max.fill")
+                    }
+                    .onChange(of: keepScreenAwake) { newValue in
+                        UIApplication.shared.isIdleTimerDisabled = newValue
+                    }
+                    
+                    Toggle(isOn: $enableHaptics) {
+                        Label("触觉反馈", systemImage: "iphone.radiowaves.left.and.right")
+                    }
+                    
+                    Toggle(isOn: $autoSaveToLibrary) {
+                        Label("拍摄后自动保存到相册", systemImage: "square.and.arrow.down.on.square")
                     }
                 }
                 
@@ -123,6 +144,24 @@ struct SettingsView: View {
                             .foregroundColor(.secondary)
                     }
                 }
+            }
+            .alert("退出确认", isPresented: $showLogoutConfirm) {
+                Button("退出", role: .destructive) {
+                    NikonCloudAuthService.shared.disconnectNikonCloud()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("退出后将无法同步云创色彩配方，确定退出？")
+            }
+            .alert("重置确认", isPresented: $showResetConfirm) {
+                Button("重置", role: .destructive) {
+                    viewModel.disconnect()
+                    viewModel.stopDiscovery()
+                    viewModel.startDiscovery()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("将断开当前连接并重新搜索设备，确定重置？")
             }
             .navigationTitle("设置")
         }
