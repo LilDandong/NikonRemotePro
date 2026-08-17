@@ -78,10 +78,14 @@ public class NikonSDKAdapter: CameraServiceProtocol {
             
             // 5. 连接就绪后自动启动取景并异步获取挂载镜头的动态光圈列表与焦距
             Task {
-                try? await Task.sleep(nanoseconds: 200_000_000)
+                try? await Task.sleep(nanoseconds: 300_000_000)
                 try? await self.refreshLensProperties()
-                try? await Task.sleep(nanoseconds: 200_000_000)
-                try? await self.toggleLiveView(true)
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                do {
+                    try await self.toggleLiveView(true)
+                } catch {
+                    AppLogger.shared.log("连线后自动开启 LiveView 失败: \(error)", tag: "LiveView", isError: true)
+                }
             }
         } catch {
             connectionStateSubject.send(.error(message: error.localizedDescription))
@@ -283,16 +287,24 @@ public class NikonSDKAdapter: CameraServiceProtocol {
     public func toggleLiveView(_ active: Bool) async throws {
         guard connectionState.isConnected else { return }
         
+        AppLogger.shared.log("正在切换 LiveView 状态 -> \(active)", tag: "LiveView")
         if active {
-            try await ptpSession.sendOperation(opCode: .nikonStartLiveView)
+            do {
+                try await ptpSession.sendOperation(opCode: .nikonStartLiveView)
+                AppLogger.shared.log("已下发 nikonStartLiveView (0x9201) 指令", tag: "LiveView")
+            } catch {
+                AppLogger.shared.log("nikonStartLiveView 下发失败: \(error)", tag: "LiveView", isError: true)
+                throw error
+            }
             isFetchingLiveView = true
             // 尼康传感器启动就绪缓冲时间 (300ms)
             try? await Task.sleep(nanoseconds: 300_000_000)
             startLiveViewStreamPolling()
         } else {
             isFetchingLiveView = false
-            try await ptpSession.sendOperation(opCode: .nikonEndLiveView)
+            try? await ptpSession.sendOperation(opCode: .nikonEndLiveView)
             await liveViewDecoder.reset()
+            AppLogger.shared.log("已停止 LiveView 取景", tag: "LiveView")
         }
         
         var status = cameraStatusSubject.value

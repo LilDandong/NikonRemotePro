@@ -555,7 +555,15 @@ public class CameraViewModel: ObservableObject {
     
     public func toggleLiveView() {
         HapticsManager.shared.playDialSelection()
-        Task { try? await activeService.toggleLiveView(!cameraStatus.isLiveViewActive) }
+        let targetState = !cameraStatus.isLiveViewActive
+        Task {
+            do {
+                try await activeService.toggleLiveView(targetState)
+            } catch {
+                showToast("LiveView 切换失败: \(error.localizedDescription)")
+                AppLogger.shared.log("UI 切换 LiveView 失败: \(error)", tag: "LiveView", isError: true)
+            }
+        }
     }
     
     /// 点按对焦设置 (坐标 0.0 ~ 1.0)
