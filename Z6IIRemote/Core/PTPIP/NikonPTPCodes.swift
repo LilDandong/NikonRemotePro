@@ -42,17 +42,21 @@ public enum PTPOpCode: UInt16 {
 
 /// PTP 设备属性代码 (Device Property Codes)
 public enum PTPDevPropCode: UInt16 {
-    case iso = 0x5001
-    case batteryLevel = 0x5002
+    case batteryLevel = 0x5001
+    case functionalMode = 0x5002
+    case imageSize = 0x5003
+    case iso = 0x500F
     case aperture = 0x5007
     case focalLength = 0x5008
     case focusDistance = 0x5009
     case focusMode = 0x500A
     case shutterSpeed = 0x500D
+    case exposureProgramMode = 0x500E
     case exposureCompensation = 0x5010
     case driveMode = 0x5013
     
     // Nikon Vendor 专属属性
+    case nikonBatteryLevel = 0xD1A0
     case nikonLensID = 0xD01F
     case nikonMaxApertureAtMinFocal = 0xD020
     case nikonMaxApertureAtMaxFocal = 0xD021

@@ -72,13 +72,14 @@ public class NikonSDKAdapter: CameraServiceProtocol {
             
             // 4. 更新相机状态
             var status = cameraStatusSubject.value
-            status.batteryLevel = 92
             status.sdCardInserted = true
             cameraStatusSubject.send(status)
             
-            // 5. 连接就绪后自动启动取景并异步获取挂载镜头的动态光圈列表与焦距
+            // 5. 连接就绪后自动拉取真实电量、镜头动态光圈列表与焦距，并启动取景
             Task {
-                try? await Task.sleep(nanoseconds: 300_000_000)
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                try? await self.refreshCameraStatusProperties()
+                try? await Task.sleep(nanoseconds: 200_000_000)
                 try? await self.refreshLensProperties()
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 do {
@@ -236,6 +237,32 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         
         var status = cameraStatusSubject.value
         status.currentLens = lens
+        cameraStatusSubject.send(status)
+    }
+    
+    /// 从相机实时拉取真实电池电量 (0x5001 BatteryLevel)
+    public func refreshCameraStatusProperties() async throws {
+        guard connectionState.isConnected else { return }
+        
+        var status = cameraStatusSubject.value
+        
+        // 1. 请求真实电池电量 (GetDevicePropValue 0x5001 / 0xD1A0)
+        var batteryData = try? await ptpSession.requestDevicePropValue(propCode: .batteryLevel)
+        if batteryData == nil {
+            batteryData = try? await ptpSession.requestDevicePropValue(propCode: .nikonBatteryLevel)
+        }
+        
+        if let data = batteryData, !data.isEmpty {
+            let rawVal = Int(data[data.startIndex])
+            if rawVal > 0 && rawVal <= 100 {
+                status.batteryLevel = rawVal
+                AppLogger.shared.log("成功读取机身真实电池电量: \(rawVal)%", tag: "PTP")
+            } else if let rawVal16 = data.safeReadUInt16LE(at: 0), rawVal16 > 0 && rawVal16 <= 100 {
+                status.batteryLevel = Int(rawVal16)
+                AppLogger.shared.log("成功读取机身真实电池电量: \(rawVal16)%", tag: "PTP")
+            }
+        }
+        
         cameraStatusSubject.send(status)
     }
     
