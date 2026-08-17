@@ -8,6 +8,7 @@ public enum PTPIPType: UInt32 {
     case initEventAck = 4
     case operationRequest = 6
     case operationResponse = 7
+    case event = 8
     case startDataPacket = 9
     case dataPacket = 10
     case endDataPacket = 12

@@ -356,25 +356,70 @@ public class PTPIPSession: ObservableObject {
         }
     }
     
-    /// 从相机 SD 卡获取所有媒体文件 Handles (GetObjectHandles 0x1007)
+    /// 从相机 SD 卡获取所有媒体文件 Handles (GetObjectHandles 0x1007，支持多卡槽遍历)
     public func requestObjectHandles(storageID: UInt32 = 0xFFFFFFFF) async throws -> [UInt32] {
         guard let connection = commandConnection else { return [] }
         
+        // 1. 先尝试获取具体的 StorageIDs 列表
+        let storageIDs = try? await requestStorageIDs()
+        let targets = (storageIDs?.isEmpty ?? true) ? [storageID] : (storageIDs ?? [storageID])
+        
+        var aggregatedHandles: [UInt32] = []
+        
+        for targetStorage in targets {
+            let tID = nextTransactionID()
+            // params: [StorageID, ObjectFormatCode (0=all), ObjectHandle (0=root)]
+            let packet = PTPPacket.makeOperationRequest(opCode: .getObjectHandles, transactionID: tID, params: [targetStorage, 0x00000000, 0x00000000])
+            let sendData = packet.serialize()
+            
+            let rawData: Data? = try await withCheckedThrowingContinuation { continuation in
+                connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                    if let error = error {
+                        AppLogger.shared.log("发送 GetObjectHandles (Storage \(String(format: "0x%08X", targetStorage))) 失败: \(error)", tag: "SD Card", isError: true)
+                        continuation.resume(throwing: error)
+                        return
+                    }
+                    self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
+                        if let txError = txError {
+                            AppLogger.shared.log("接收 GetObjectHandles 异常: \(txError)", tag: "SD Card", isError: true)
+                            continuation.resume(throwing: txError)
+                        } else {
+                            continuation.resume(returning: data)
+                        }
+                    }
+                }))
+            }
+            
+            if let data = rawData, data.count >= 4, let count = data.safeReadUInt32LE(at: 0), count > 0 {
+                for i in 0..<Int(min(count, 500)) {
+                    let offset = 4 + i * 4
+                    if let handle = data.safeReadUInt32LE(at: offset), !aggregatedHandles.contains(handle) {
+                        aggregatedHandles.append(handle)
+                    }
+                }
+            }
+        }
+        
+        AppLogger.shared.log("成功读取 SD 卡 \(aggregatedHandles.count) 个照片 Handles", tag: "SD Card")
+        return aggregatedHandles
+    }
+    
+    /// 获取相机存储器列表 (GetStorageIDs 0x1004)
+    public func requestStorageIDs() async throws -> [UInt32] {
+        guard let connection = commandConnection else { return [] }
+        
         let tID = nextTransactionID()
-        // params: [StorageID, ObjectFormatCode (0=all), ObjectHandle (0=root)]
-        let packet = PTPPacket.makeOperationRequest(opCode: .getObjectHandles, transactionID: tID, params: [storageID, 0x00000000, 0x00000000])
+        let packet = PTPPacket.makeOperationRequest(opCode: .getStorageIDs, transactionID: tID, params: [])
         let sendData = packet.serialize()
         
         let rawData: Data? = try await withCheckedThrowingContinuation { continuation in
             connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
                 if let error = error {
-                    AppLogger.shared.log("发送 GetObjectHandles 失败: \(error)", tag: "SD Card", isError: true)
                     continuation.resume(throwing: error)
                     return
                 }
                 self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
                     if let txError = txError {
-                        AppLogger.shared.log("接收 GetObjectHandles 异常: \(txError)", tag: "SD Card", isError: true)
                         continuation.resume(throwing: txError)
                     } else {
                         continuation.resume(returning: data)
@@ -383,22 +428,16 @@ public class PTPIPSession: ObservableObject {
             }))
         }
         
-        guard let data = rawData, data.count >= 4 else {
-            return []
-        }
-        // 解析 PTP Array: 4 字节元素个数，随后每个元素为 4 字节 Handle (UINT32)
-        guard let count = data.safeReadUInt32LE(at: 0), count > 0 else {
-            return []
-        }
-        var handles: [UInt32] = []
-        for i in 0..<Int(min(count, 500)) { // 保护最多解析前 500 张
+        guard let data = rawData, data.count >= 4, let count = data.safeReadUInt32LE(at: 0), count > 0 else { return [] }
+        var ids: [UInt32] = []
+        for i in 0..<Int(min(count, 8)) {
             let offset = 4 + i * 4
-            if let handle = data.safeReadUInt32LE(at: offset) {
-                handles.append(handle)
+            if let sID = data.safeReadUInt32LE(at: offset) {
+                ids.append(sID)
             }
         }
-        AppLogger.shared.log("成功读取 SD 卡 \(handles.count) 个照片 Handles", tag: "SD Card")
-        return handles
+        AppLogger.shared.log("发现相机卡槽/存储器: \(ids.map { String(format: "0x%08X", $0) }.joined(separator: ", "))", tag: "SD Card")
+        return ids
     }
     
     /// 从相机拉取单张照片的缩略图 (GetThumb 0x100A)
@@ -473,6 +512,11 @@ public class PTPIPSession: ObservableObject {
                     }
                     // 数据已完整收到，立即返回结果（绝不盲目多读 8 字节导致流错位！）
                     completion(accumulatedData, nil)
+                    
+                case .event:
+                    // 收到相机异步通知事件 (Type 8)，记录后继续等待真正的数据包
+                    AppLogger.shared.log("Data Phase 拦截到 Event(Type 8) 事件，继续拉取数据", tag: "PTP")
+                    fetchNextPacket()
                     
                 case .operationResponse:
                     // OperationResponse (Type 7): 事务圆满结束
