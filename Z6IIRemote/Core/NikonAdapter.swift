@@ -134,16 +134,19 @@ public class NikonSDKAdapter: CameraServiceProtocol {
             AppLogger.shared.log("已下发 0x9207 拍摄指令，正在等待机身曝光与写卡完成...", tag: "Capture")
             
             // 3. 轮询 0x90C8 DeviceReady 直至机身就绪 (对齐 libgphoto2 nikon_wait_busy)
-            for attempt in 1...15 {
+            // ⚠️ 铁律：必须等待相机返回 0x2001 OK，若返回 0x2019 Device_Busy 说明曝光或写卡仍在进行中，绝不能打断！
+            for attempt in 1...30 {
                 try? await Task.sleep(nanoseconds: 200_000_000)
-                do {
-                    try await ptpSession.sendOperation(opCode: .nikonDeviceReady, timeoutMs: 1500)
-                    AppLogger.shared.log("机身写卡完毕，拍摄完成 (第 \(attempt) 次轮询就绪)", tag: "Capture")
+                let respCode = try? await ptpSession.sendOperation(opCode: .nikonDeviceReady, timeoutMs: 1500)
+                if respCode == 0x2001 {
+                    AppLogger.shared.log("机身写卡完毕，拍摄完成 (第 \(attempt) 次轮询就绪 0x2001 OK)", tag: "Capture")
                     break
-                } catch {
-                    if attempt == 15 {
-                        AppLogger.shared.log("DeviceReady 等待拍摄超时，恢复取景", tag: "Capture")
+                } else if respCode == 0x2019 {
+                    if attempt % 5 == 0 {
+                        AppLogger.shared.log("机身仍在写卡忙碌中 (0x2019 Device_Busy)...", tag: "Capture")
                     }
+                } else if attempt == 30 {
+                    AppLogger.shared.log("DeviceReady 等待拍摄超时，尝试恢复取景", tag: "Capture")
                 }
             }
         } catch {
@@ -369,17 +372,17 @@ public class NikonSDKAdapter: CameraServiceProtocol {
                 AppLogger.shared.log("已下发 nikonStartLiveView (0x9201) 指令", tag: "LiveView")
                 
                 // 官方规范 6.2.2.26：StartLiveView 是激活型命令，
-                // 必须轮询 DeviceReady (0x90C7) 确认取景传感器已就绪。
+                // 必须轮询 DeviceReady (0x90C8) 确认取景传感器已就绪。
                 // DeviceReady 返回 OK (0x2001) = 就绪；Device_Busy (0x2019) = 仍在启动中。
-                for attempt in 1...8 {
-                    try? await Task.sleep(nanoseconds: 300_000_000) // 300ms 间隔
-                    do {
-                        try await ptpSession.sendOperation(opCode: .nikonDeviceReady)
-                        AppLogger.shared.log("DeviceReady 确认取景就绪 (第 \(attempt) 次轮询)", tag: "LiveView")
+                for attempt in 1...15 {
+                    try? await Task.sleep(nanoseconds: 200_000_000) // 200ms 间隔
+                    let respCode = try? await ptpSession.sendOperation(opCode: .nikonDeviceReady, timeoutMs: 1500)
+                    if respCode == 0x2001 {
+                        AppLogger.shared.log("DeviceReady 确认取景就绪 (第 \(attempt) 次轮询 0x2001 OK)", tag: "LiveView")
                         break
-                    } catch {
-                        if attempt == 8 {
-                            AppLogger.shared.log("DeviceReady 轮询 8 次未就绪，继续尝试取景", tag: "LiveView", isError: true)
+                    } else if respCode == 0x2019 {
+                        if attempt % 3 == 0 {
+                            AppLogger.shared.log("取景传感器启动中 (0x2019 Device_Busy)...", tag: "LiveView")
                         }
                     }
                 }

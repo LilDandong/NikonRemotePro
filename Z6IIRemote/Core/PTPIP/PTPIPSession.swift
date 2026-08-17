@@ -234,11 +234,9 @@ public class PTPIPSession: ObservableObject {
     }
     
     /// 发送基础 Operation 命令并等待完整消费相机响应 (含可能的 Data Phase)
-    /// ⚠️ 必须使用 receiveFullDataTransaction 而非 receiveSinglePacket：
-    /// 尼康「激活型命令」(如 0x9435 ChangeApplicationMode / 0x9201 StartLiveView)
-    /// 返回的可能是 StartData→EndData→OperationResponse 完整事务流，
-    /// 若只读一个包就返回，TCP 缓冲区中的残留包会彻底污染后续所有请求。
-    public func sendOperation(opCode: PTPOpCode, params: [UInt32] = [], timeoutMs: Int = 2000) async throws {
+    /// 返回相机的标准 PTP Response Code (如 0x2001 OK, 0x2019 Device_Busy 等)
+    @discardableResult
+    public func sendOperation(opCode: PTPOpCode, params: [UInt32] = [], timeoutMs: Int = 2000) async throws -> UInt16 {
         return try await commandActor.execute { [weak self] in
             guard let self = self, let connection = self.commandConnection else {
                 throw CameraError.connectionFailed("TCP 连接未就绪")
@@ -254,7 +252,7 @@ public class PTPIPSession: ObservableObject {
                 self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
                     if !responded {
                         responded = true
-                        continuation.resume()
+                        continuation.resume(returning: 0)
                     }
                 }
                 
@@ -267,14 +265,14 @@ public class PTPIPSession: ObservableObject {
                         return
                     }
                     // 使用 receiveFullDataTransaction 完整消费整个事务
-                    // (包括可能的 StartData→DataPacket→EndData→OperationResponse 全链路)
-                    self?.receiveFullDataTransaction(from: self?.commandConnection) { _, recvError in
+                    self?.receiveFullDataTransaction(from: self?.commandConnection) { payloadData, recvError in
                         if !responded {
                             responded = true
                             if let recvError = recvError {
                                 continuation.resume(throwing: recvError)
                             } else {
-                                continuation.resume()
+                                let code = payloadData?.safeReadUInt16LE(at: 0) ?? 0x2001
+                                continuation.resume(returning: code)
                             }
                         }
                     }
@@ -840,10 +838,12 @@ public class PTPIPSession: ObservableObject {
             }
             
             // 安全过滤合法 PTP/IP Type (1..14)
-            guard let packetType = PTPIPType(rawValue: typeRaw) else {
-                // 如果遭遇错位字节，记录日志并抛错，便于触发自愈
-                AppLogger.shared.log("遭遇非标准报文类型 \(typeRaw), TotalLength = \(totalLength)", tag: "PTP", isError: true)
-                completion(nil, CameraError.connectionFailed("未知报文类型 \(typeRaw)"))
+            guard let packetType = PTPIPType(rawValue: typeRaw), totalLength <= 500_000 else {
+                AppLogger.shared.log("遭遇错位或非标准报文类型 \(typeRaw), TotalLength = \(totalLength)，执行流排空自愈", tag: "PTP", isError: true)
+                // 执行流排空：读取并丢弃当前可读字节，帮助后续请求重新对齐报文边界
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
+                    completion(nil, CameraError.connectionFailed("报文错位重同步中 (\(typeRaw))"))
+                }
                 return
             }
             
