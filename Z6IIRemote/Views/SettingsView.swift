@@ -124,6 +124,14 @@ struct SettingsView: View {
                     }
                 }
                 
+                Section("开发者与诊断") {
+                    NavigationLink {
+                        DebugLogView()
+                    } label: {
+                        Label("实时调试日志", systemImage: "terminal.fill")
+                    }
+                }
+                
                 Section("关于") {
                     HStack {
                         Text("应用名称")

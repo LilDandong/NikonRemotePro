@@ -135,6 +135,7 @@ public class PTPIPSession: ObservableObject {
                     DispatchQueue.main.async {
                         self?.connectionNumber = connNum
                     }
+                    AppLogger.shared.log("Command 通道握手成功, ConnectionNumber = \(connNum)", tag: "PTP")
                 }
                 
                 // 第二步：立刻建立 Event 通道连接握手 (必须完成，否则相机会下发 TCP RST)
@@ -187,6 +188,7 @@ public class PTPIPSession: ObservableObject {
                             DispatchQueue.main.async {
                                 self.isConnected = true
                             }
+                            AppLogger.shared.log("Event 通道握手成功, 双通道 PTP/IP 就绪", tag: "PTP")
                             self.startEventChannelListening()
                             continuation.resume()
                         }
@@ -345,6 +347,7 @@ public class PTPIPSession: ObservableObject {
                 }
                 self?.receiveFullDataTransaction(from: self?.commandConnection) { frameData, txError in
                     if let txError = txError {
+                        AppLogger.shared.log("LiveView 数据接收异常: \(txError)", tag: "LiveView", isError: true)
                         continuation.resume(throwing: txError)
                     } else {
                         continuation.resume(returning: frameData)
@@ -366,11 +369,13 @@ public class PTPIPSession: ObservableObject {
         let rawData: Data? = try await withCheckedThrowingContinuation { continuation in
             connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
                 if let error = error {
+                    AppLogger.shared.log("发送 GetObjectHandles 失败: \(error)", tag: "SD Card", isError: true)
                     continuation.resume(throwing: error)
                     return
                 }
                 self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
                     if let txError = txError {
+                        AppLogger.shared.log("接收 GetObjectHandles 异常: \(txError)", tag: "SD Card", isError: true)
                         continuation.resume(throwing: txError)
                     } else {
                         continuation.resume(returning: data)
@@ -379,9 +384,15 @@ public class PTPIPSession: ObservableObject {
             }))
         }
         
-        guard let data = rawData, data.count >= 4 else { return [] }
+        guard let data = rawData, data.count >= 4 else {
+            AppLogger.shared.log("GetObjectHandles 返回数据为空或过短 (count = \(rawData?.count ?? 0))", tag: "SD Card", isError: true)
+            return []
+        }
         // 解析 PTP Array: 4 字节元素个数，随后每个元素为 4 字节 Handle (UINT32)
-        guard let count = data.safeReadUInt32LE(at: 0), count > 0 else { return [] }
+        guard let count = data.safeReadUInt32LE(at: 0), count > 0 else {
+            AppLogger.shared.log("GetObjectHandles 解析个数为 0", tag: "SD Card")
+            return []
+        }
         var handles: [UInt32] = []
         for i in 0..<Int(min(count, 500)) { // 保护最多解析前 500 张
             let offset = 4 + i * 4
@@ -389,6 +400,7 @@ public class PTPIPSession: ObservableObject {
                 handles.append(handle)
             }
         }
+        AppLogger.shared.log("成功读取 SD 卡 \(handles.count) 个照片 Handles", tag: "SD Card")
         return handles
     }
     

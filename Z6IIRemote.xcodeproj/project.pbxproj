@@ -36,6 +36,8 @@
 		B1000029 /* CustomParameterInputSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000029 /* CustomParameterInputSheet.swift */; };
 		B1000030 /* PhotoZoomViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000030 /* PhotoZoomViewer.swift */; };
 		B1000031 /* FullscreenMonitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000031 /* FullscreenMonitorView.swift */; };
+		B1000032 /* AppLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000032 /* AppLogger.swift */; };
+		B1000033 /* DebugLogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000033 /* DebugLogView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -70,6 +72,8 @@
 		F1000029 /* CustomParameterInputSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomParameterInputSheet.swift; sourceTree = "<group>"; };
 		F1000030 /* PhotoZoomViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoZoomViewer.swift; sourceTree = "<group>"; };
 		F1000031 /* FullscreenMonitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FullscreenMonitorView.swift; sourceTree = "<group>"; };
+		F1000032 /* AppLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLogger.swift; sourceTree = "<group>"; };
+		F1000033 /* DebugLogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugLogView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -127,6 +131,7 @@
 				F1000018 /* HapticsManager.swift */,
 				F1000025 /* PhotoLibraryManager.swift */,
 				F1000028 /* NikonCloudAuthService.swift */,
+				F1000032 /* AppLogger.swift */,
 				A10000000000000000000020 /* PTPIP */,
 			);
 			path = Core;
@@ -181,6 +186,7 @@
 				F1000029 /* CustomParameterInputSheet.swift */,
 				F1000030 /* PhotoZoomViewer.swift */,
 				F1000031 /* FullscreenMonitorView.swift */,
+				F1000033 /* DebugLogView.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -282,6 +288,8 @@
 				B1000029 /* CustomParameterInputSheet.swift in Sources */,
 				B1000030 /* PhotoZoomViewer.swift in Sources */,
 				B1000031 /* FullscreenMonitorView.swift in Sources */,
+				B1000032 /* AppLogger.swift in Sources */,
+				B1000033 /* DebugLogView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
