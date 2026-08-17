@@ -203,3 +203,12 @@ sequenceDiagram
 - 尼康部分指令在下发后可能不返回标准 OperationResponse（极端情况下的固件异常）；
 - 必须使用 `sessionQueue.asyncAfter` 设置 1200ms~2000ms 超时自愈，防止协程永久挂起死锁。
 
+### ⚠️ 铁律 9：LiveView 取景期间触发拍照必须先安全挂起取景流
+- **现象**：取景画面正常，但点击拍照瞬间报错 `connectionFailed("未知报文类型 ...")` 且取景卡死；
+- **原因**：拍照时机身进行传感器曝光、写卡和机械动作，期间暂停生成取景图像；若后台 30fps LiveView 轮询持续向相机 Socket 发送 `0x9203`，将与机身的拍摄响应发生碰撞，导致 TCP 字节流严重错位；
+- **正确做法**：
+  1. `isFetchingLiveView = false` 挂起 LiveView 轮询并等待 100ms；
+  2. 发送 `0x9207 InitiateCaptureRecInMedia` (参数: `[0xFFFFFFFE, 0x00000000]`)；
+  3. 轮询 `0x90C8 DeviceReady` 等待机身写卡完成；
+  4. 恢复 `isFetchingLiveView = true` 并重启取景流轮询。
+

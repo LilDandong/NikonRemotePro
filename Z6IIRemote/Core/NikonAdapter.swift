@@ -121,15 +121,48 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         status.isCapturing = true
         cameraStatusSubject.send(status)
         
-        // 发送 InitiateCapture PTP 指令 (0x100E) 到真实机身
-        try await ptpSession.sendOperation(opCode: .initiateCapture, params: [0x00000000, 0x00000000])
+        // 1. 拍照期间安全暂停 LiveView 高频拉取，防止与曝光写卡过程发生 Socket 数据错位
+        let wasLiveViewActive = self.isFetchingLiveView
+        self.isFetchingLiveView = false
+        try? await Task.sleep(nanoseconds: 100_000_000)
         
-        try await Task.sleep(nanoseconds: 350_000_000)
+        AppLogger.shared.log("正在触发尼康拍照释放指令 (0x9207 InitiateCaptureRecInMedia)...", tag: "Capture")
+        
+        do {
+            // 2. 发送官方专属拍照指令 (0x9207): Parameter1: 0xFFFFFFFE (AF驱动后释放), Parameter2: 0x0000 (存入卡槽)
+            try await ptpSession.sendOperation(opCode: .nikonInitiateCaptureRecInMedia, params: [0xFFFFFFFE, 0x00000000], timeoutMs: 3000)
+            AppLogger.shared.log("已下发 0x9207 拍摄指令，正在等待机身曝光与写卡完成...", tag: "Capture")
+            
+            // 3. 轮询 0x90C8 DeviceReady 直至机身就绪 (对齐 libgphoto2 nikon_wait_busy)
+            for attempt in 1...15 {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                do {
+                    try await ptpSession.sendOperation(opCode: .nikonDeviceReady, timeoutMs: 1500)
+                    AppLogger.shared.log("机身写卡完毕，拍摄完成 (第 \(attempt) 次轮询就绪)", tag: "Capture")
+                    break
+                } catch {
+                    if attempt == 15 {
+                        AppLogger.shared.log("DeviceReady 等待拍摄超时，恢复取景", tag: "Capture")
+                    }
+                }
+            }
+        } catch {
+            AppLogger.shared.log("0x9207 拍摄指令异常: \(error)，尝试备用 0x100E 指令", tag: "Capture", isError: true)
+            try? await ptpSession.sendOperation(opCode: .initiateCapture, params: [0x00000000, 0x00000000], timeoutMs: 3000)
+        }
+        
         status.isCapturing = false
         if status.remainingShots > 0 {
             status.remainingShots -= 1
         }
         cameraStatusSubject.send(status)
+        
+        // 4. 拍摄完成，恢复 LiveView 实时取景轮询
+        if wasLiveViewActive {
+            self.isFetchingLiveView = true
+            startLiveViewStreamPolling()
+        }
+        
         return true
     }
     
