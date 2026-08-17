@@ -240,16 +240,19 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         cameraStatusSubject.send(status)
     }
     
-    /// 从相机实时拉取真实电池电量 (0x5001 BatteryLevel)
+    /// 从相机实时拉取真实电池电量 (优先读取 Nikon 0xD1A2 精确百分比)
     public func refreshCameraStatusProperties() async throws {
         guard connectionState.isConnected else { return }
         
         var status = cameraStatusSubject.value
         
-        // 1. 请求真实电池电量 (GetDevicePropValue 0x5001 / 0xD1A0)
-        var batteryData = try? await ptpSession.requestDevicePropValue(propCode: .batteryLevel)
+        // 1. 优先请求尼康专属精确百分比 (0xD1A2 / 0xD084)
+        var batteryData = try? await ptpSession.requestDevicePropValue(propCode: .nikonBatteryPercent)
         if batteryData == nil {
-            batteryData = try? await ptpSession.requestDevicePropValue(propCode: .nikonBatteryLevel)
+            batteryData = try? await ptpSession.requestDevicePropValue(propCode: .nikonBatteryStatus)
+        }
+        if batteryData == nil {
+            batteryData = try? await ptpSession.requestDevicePropValue(propCode: .batteryLevel)
         }
         
         if let data = batteryData, !data.isEmpty {
@@ -394,16 +397,23 @@ public class NikonSDKAdapter: CameraServiceProtocol {
     
     /// 后台高频拉取 LiveView 图像流并推送给解码器
     private func startLiveViewStreamPolling() {
+        AppLogger.shared.log("启动 LiveView 30fps 取景流轮询引擎", tag: "LiveView")
         Task.detached(priority: .userInitiated) { [weak self] in
+            var frameCount = 0
             while true {
                 guard let self = self, self.isFetchingLiveView else { break }
                 do {
-                    if let frameData = try await self.ptpSession.requestLiveViewData() {
+                    if let frameData = try await self.ptpSession.requestLiveViewData(timeoutMs: 800) {
+                        frameCount += 1
+                        if frameCount % 60 == 1 {
+                            AppLogger.shared.log("LiveView 持续接收帧中 (当前帧字节数: \(frameData.count))", tag: "LiveView")
+                        }
                         await self.liveViewDecoder.decodeFrame(from: frameData)
                     }
                     // 维持 ~30fps 的稳定拉取节奏 (33ms)
                     try await Task.sleep(nanoseconds: 33_000_000)
                 } catch {
+                    AppLogger.shared.log("LiveView 单帧拉取异常: \(error)", tag: "LiveView", isError: true)
                     try? await Task.sleep(nanoseconds: 100_000_000)
                 }
             }

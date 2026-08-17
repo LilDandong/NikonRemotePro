@@ -57,6 +57,8 @@ public enum PTPDevPropCode: UInt16 {
     
     // Nikon Vendor 专属属性
     case nikonBatteryLevel = 0xD1A0
+    case nikonBatteryPercent = 0xD1A2
+    case nikonBatteryStatus = 0xD084
     case nikonLensID = 0xD01F
     case nikonMaxApertureAtMinFocal = 0xD020
     case nikonMaxApertureAtMaxFocal = 0xD021

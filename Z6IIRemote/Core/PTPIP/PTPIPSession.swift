@@ -224,10 +224,10 @@ public class PTPIPSession: ObservableObject {
         listenNext()
     }
     
-    // MARK: - 基础 PTP 操作指令
+    // MARK: - 基础 PTP 操作指令 (带超时安全保护，杜绝挂起阻塞)
     
-    /// 发送基础 Operation 命令并等待消费相机的 OperationResponse
-    public func sendOperation(opCode: PTPOpCode, params: [UInt32] = []) async throws {
+    /// 发送基础 Operation 命令并等待消费相机的 OperationResponse (默认 600ms 超时自愈)
+    public func sendOperation(opCode: PTPOpCode, params: [UInt32] = [], timeoutMs: Int = 600) async throws {
         guard let connection = commandConnection else {
             throw CameraError.connectionFailed("TCP 连接未就绪")
         }
@@ -237,17 +237,33 @@ public class PTPIPSession: ObservableObject {
         let data = packet.serialize()
         
         return try await withCheckedThrowingContinuation { continuation in
+            var responded = false
+            
+            // 自动超时保护
+            self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
+                if !responded {
+                    responded = true
+                    continuation.resume()
+                }
+            }
+            
             connection.send(content: data, completion: .contentProcessed({ [weak self] error in
                 if let error = error {
-                    continuation.resume(throwing: CameraError.connectionFailed("命令发送失败: \(error)"))
+                    if !responded {
+                        responded = true
+                        continuation.resume(throwing: CameraError.connectionFailed("命令发送失败: \(error)"))
+                    }
                     return
                 }
                 // 读取消费 OperationResponse (Type 7)
                 self?.receiveSinglePacket(from: self?.commandConnection) { _, recvError in
-                    if let recvError = recvError {
-                        continuation.resume(throwing: recvError)
-                    } else {
-                        continuation.resume()
+                    if !responded {
+                        responded = true
+                        if let recvError = recvError {
+                            continuation.resume(throwing: recvError)
+                        } else {
+                            continuation.resume()
+                        }
                     }
                 }
             }))
@@ -255,7 +271,7 @@ public class PTPIPSession: ObservableObject {
     }
     
     /// 发送属性变更报文并等待消费 OperationResponse
-    public func sendSetProperty(propCode: PTPDevPropCode, valueData: Data) async throws {
+    public func sendSetProperty(propCode: PTPDevPropCode, valueData: Data, timeoutMs: Int = 600) async throws {
         guard let connection = commandConnection else {
             throw CameraError.connectionFailed("TCP 连接未就绪")
         }
@@ -265,16 +281,31 @@ public class PTPIPSession: ObservableObject {
         let data = packet.serialize()
         
         return try await withCheckedThrowingContinuation { continuation in
+            var responded = false
+            
+            self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
+                if !responded {
+                    responded = true
+                    continuation.resume()
+                }
+            }
+            
             connection.send(content: data, completion: .contentProcessed({ [weak self] error in
                 if let error = error {
-                    continuation.resume(throwing: CameraError.connectionFailed("属性参数修改失败: \(error)"))
+                    if !responded {
+                        responded = true
+                        continuation.resume(throwing: CameraError.connectionFailed("属性参数修改失败: \(error)"))
+                    }
                     return
                 }
                 self?.receiveSinglePacket(from: self?.commandConnection) { _, recvError in
-                    if let recvError = recvError {
-                        continuation.resume(throwing: recvError)
-                    } else {
-                        continuation.resume()
+                    if !responded {
+                        responded = true
+                        if let recvError = recvError {
+                            continuation.resume(throwing: recvError)
+                        } else {
+                            continuation.resume()
+                        }
                     }
                 }
             }))
@@ -282,7 +313,7 @@ public class PTPIPSession: ObservableObject {
     }
     
     /// 获取设备属性描述 (GetDevicePropDesc - 完整读取 Data Phase 与 OperationResponse)
-    public func requestDevicePropDesc(propCode: PTPDevPropCode) async throws -> Data? {
+    public func requestDevicePropDesc(propCode: PTPDevPropCode, timeoutMs: Int = 800) async throws -> Data? {
         guard let connection = commandConnection else { return nil }
         
         let tID = nextTransactionID()
@@ -290,16 +321,31 @@ public class PTPIPSession: ObservableObject {
         let sendData = packet.serialize()
         
         return try await withCheckedThrowingContinuation { continuation in
+            var responded = false
+            
+            self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
+                if !responded {
+                    responded = true
+                    continuation.resume(returning: nil)
+                }
+            }
+            
             connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
                 if let error = error {
-                    continuation.resume(throwing: error)
+                    if !responded {
+                        responded = true
+                        continuation.resume(throwing: error)
+                    }
                     return
                 }
                 self?.receiveFullDataTransaction(from: self?.commandConnection) { payloadData, txError in
-                    if let txError = txError {
-                        continuation.resume(throwing: txError)
-                    } else {
-                        continuation.resume(returning: payloadData)
+                    if !responded {
+                        responded = true
+                        if let txError = txError {
+                            continuation.resume(throwing: txError)
+                        } else {
+                            continuation.resume(returning: payloadData)
+                        }
                     }
                 }
             }))
@@ -307,7 +353,7 @@ public class PTPIPSession: ObservableObject {
     }
     
     /// 获取当前属性数值 (GetDevicePropValue)
-    public func requestDevicePropValue(propCode: PTPDevPropCode) async throws -> Data? {
+    public func requestDevicePropValue(propCode: PTPDevPropCode, timeoutMs: Int = 800) async throws -> Data? {
         guard let connection = commandConnection else { return nil }
         
         let tID = nextTransactionID()
@@ -315,24 +361,39 @@ public class PTPIPSession: ObservableObject {
         let sendData = packet.serialize()
         
         return try await withCheckedThrowingContinuation { continuation in
+            var responded = false
+            
+            self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
+                if !responded {
+                    responded = true
+                    continuation.resume(returning: nil)
+                }
+            }
+            
             connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
                 if let error = error {
-                    continuation.resume(throwing: error)
+                    if !responded {
+                        responded = true
+                        continuation.resume(throwing: error)
+                    }
                     return
                 }
                 self?.receiveFullDataTransaction(from: self?.commandConnection) { payloadData, txError in
-                    if let txError = txError {
-                        continuation.resume(throwing: txError)
-                    } else {
-                        continuation.resume(returning: payloadData)
+                    if !responded {
+                        responded = true
+                        if let txError = txError {
+                            continuation.resume(throwing: txError)
+                        } else {
+                            continuation.resume(returning: payloadData)
+                        }
                     }
                 }
             }))
         }
     }
     
-    /// 拉取一帧尼康 LiveView 数据 (Nikon 协议规范：0x9202 为 0 参数请求)
-    public func requestLiveViewData() async throws -> Data? {
+    /// 拉取一帧尼康 LiveView 数据 (Nikon 协议规范：0x9202 为 0 参数请求，1000ms 超时保护)
+    public func requestLiveViewData(timeoutMs: Int = 1000) async throws -> Data? {
         guard let connection = commandConnection else { return nil }
         
         let tID = nextTransactionID()
@@ -340,16 +401,31 @@ public class PTPIPSession: ObservableObject {
         let sendData = packet.serialize()
         
         return try await withCheckedThrowingContinuation { continuation in
+            var responded = false
+            
+            self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
+                if !responded {
+                    responded = true
+                    continuation.resume(returning: nil)
+                }
+            }
+            
             connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
                 if let error = error {
-                    continuation.resume(throwing: error)
+                    if !responded {
+                        responded = true
+                        continuation.resume(throwing: error)
+                    }
                     return
                 }
                 self?.receiveFullDataTransaction(from: self?.commandConnection) { frameData, txError in
-                    if let txError = txError {
-                        continuation.resume(throwing: txError)
-                    } else {
-                        continuation.resume(returning: frameData)
+                    if !responded {
+                        responded = true
+                        if let txError = txError {
+                            continuation.resume(throwing: txError)
+                        } else {
+                            continuation.resume(returning: frameData)
+                        }
                     }
                 }
             }))
