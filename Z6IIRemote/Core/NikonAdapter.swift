@@ -328,15 +328,27 @@ public class NikonSDKAdapter: CameraServiceProtocol {
             do {
                 try await ptpSession.sendOperation(opCode: .nikonStartLiveView)
                 AppLogger.shared.log("已下发 nikonStartLiveView (0x9201) 指令", tag: "LiveView")
-                // 依照尼康规范调用 0x90C8 CheckEvent 确认激活就绪
-                try? await ptpSession.sendOperation(opCode: .nikonCheckEvent)
+                
+                // 官方规范 6.2.2.26：StartLiveView 是激活型命令，
+                // 必须轮询 DeviceReady (0x90C7) 确认取景传感器已就绪。
+                // DeviceReady 返回 OK (0x2001) = 就绪；Device_Busy (0x2019) = 仍在启动中。
+                for attempt in 1...8 {
+                    try? await Task.sleep(nanoseconds: 300_000_000) // 300ms 间隔
+                    do {
+                        try await ptpSession.sendOperation(opCode: .nikonDeviceReady)
+                        AppLogger.shared.log("DeviceReady 确认取景就绪 (第 \(attempt) 次轮询)", tag: "LiveView")
+                        break
+                    } catch {
+                        if attempt == 8 {
+                            AppLogger.shared.log("DeviceReady 轮询 8 次未就绪，继续尝试取景", tag: "LiveView", isError: true)
+                        }
+                    }
+                }
             } catch {
                 AppLogger.shared.log("nikonStartLiveView 下发失败: \(error)", tag: "LiveView", isError: true)
                 throw error
             }
             isFetchingLiveView = true
-            // 尼康传感器启动就绪缓冲时间 (300ms)
-            try? await Task.sleep(nanoseconds: 300_000_000)
             startLiveViewStreamPolling()
         } else {
             isFetchingLiveView = false

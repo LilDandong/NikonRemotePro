@@ -233,10 +233,12 @@ public class PTPIPSession: ObservableObject {
         listenNext()
     }
     
-    // MARK: - 基础 PTP 操作指令 (通过 commandActor 严格串行执行，杜绝并发冲突)
-    
-    /// 发送基础 Operation 命令并等待消费相机的 OperationResponse
-    public func sendOperation(opCode: PTPOpCode, params: [UInt32] = [], timeoutMs: Int = 600) async throws {
+    /// 发送基础 Operation 命令并等待完整消费相机响应 (含可能的 Data Phase)
+    /// ⚠️ 必须使用 receiveFullDataTransaction 而非 receiveSinglePacket：
+    /// 尼康「激活型命令」(如 0x9435 ChangeApplicationMode / 0x9201 StartLiveView)
+    /// 返回的可能是 StartData→EndData→OperationResponse 完整事务流，
+    /// 若只读一个包就返回，TCP 缓冲区中的残留包会彻底污染后续所有请求。
+    public func sendOperation(opCode: PTPOpCode, params: [UInt32] = [], timeoutMs: Int = 2000) async throws {
         return try await commandActor.execute { [weak self] in
             guard let self = self, let connection = self.commandConnection else {
                 throw CameraError.connectionFailed("TCP 连接未就绪")
@@ -264,7 +266,9 @@ public class PTPIPSession: ObservableObject {
                         }
                         return
                     }
-                    self?.receiveSinglePacket(from: self?.commandConnection) { _, recvError in
+                    // 使用 receiveFullDataTransaction 完整消费整个事务
+                    // (包括可能的 StartData→DataPacket→EndData→OperationResponse 全链路)
+                    self?.receiveFullDataTransaction(from: self?.commandConnection) { _, recvError in
                         if !responded {
                             responded = true
                             if let recvError = recvError {
@@ -474,22 +478,27 @@ public class PTPIPSession: ObservableObject {
         AppLogger.shared.log("相机支持的 Vendor 扩展指令: \(vendorOps.joined(separator: ", "))", tag: "PTP")
     }
     
-    /// 拉取一帧尼康 LiveView 数据 (优先使用尼康 Z 系列原厂 0x9428 GetLiveViewImageEx，自动回退 0x9203)
-    public func requestLiveViewData(timeoutMs: Int = 1000) async throws -> Data? {
+    /// 是否已确认 0x9428 GetLiveViewImageEx 不可用，需降级为 0x9203
+    private var useLegacyLiveView: Bool = false
+    
+    /// 拉取一帧尼康 LiveView 数据
+    /// Z 系列优先使用 0x9428 GetLiveViewImageEx，若相机不支持则自动降级为 0x9203
+    public func requestLiveViewData(timeoutMs: Int = 1200) async throws -> Data? {
         return try await commandActor.execute { [weak self] in
             guard let self = self, let connection = self.commandConnection else { return nil }
             
-            // 1. 优先使用 Z 系列专属 0x9428 GetLiveViewImageEx
+            let opCode: PTPOpCode = self.useLegacyLiveView ? .nikonGetLiveViewImage : .nikonGetLiveViewImageEx
             let tID = self.nextTransactionID()
-            let packet = PTPPacket.makeOperationRequest(opCode: .nikonGetLiveViewImageEx, transactionID: tID, params: [])
+            let packet = PTPPacket.makeOperationRequest(opCode: opCode, transactionID: tID, params: [])
             let sendData = packet.serialize()
             
-            let frameEx: Data? = try await withCheckedThrowingContinuation { continuation in
+            let frameData: Data? = try await withCheckedThrowingContinuation { continuation in
                 var responded = false
                 
                 self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
                     if !responded {
                         responded = true
+                        AppLogger.shared.log("requestLiveViewData 超过 \(timeoutMs)ms 未收到相机数据包", tag: "LiveView", isError: true)
                         continuation.resume(returning: nil)
                     }
                 }
@@ -515,45 +524,13 @@ public class PTPIPSession: ObservableObject {
                 }))
             }
             
-            if let data = frameEx, data.count > 32 {
-                return data
+            // 如果 0x9428 返回空或极小数据，记忆降级为 0x9203
+            if !self.useLegacyLiveView, (frameData == nil || (frameData?.count ?? 0) <= 32) {
+                self.useLegacyLiveView = true
+                AppLogger.shared.log("0x9428 GetLiveViewImageEx 无数据返回，自动降级为 0x9203 GetLiveViewImage", tag: "LiveView")
             }
             
-            // 2. 兜底策略：如果 0x9428 返回空，尝试 0x9203 GetLiveViewImage
-            let fallbackTID = self.nextTransactionID()
-            let fallbackPacket = PTPPacket.makeOperationRequest(opCode: .nikonGetLiveViewImage, transactionID: fallbackTID, params: [])
-            let fallbackSendData = fallbackPacket.serialize()
-            
-            let frameFallback: Data? = try? await withCheckedThrowingContinuation { continuation in
-                var responded = false
-                self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
-                    if !responded {
-                        responded = true
-                        continuation.resume(returning: nil)
-                    }
-                }
-                connection.send(content: fallbackSendData, completion: .contentProcessed({ [weak self] error in
-                    if let error = error {
-                        if !responded {
-                            responded = true
-                            continuation.resume(throwing: error)
-                        }
-                        return
-                    }
-                    self?.receiveFullDataTransaction(from: self?.commandConnection) { frameData, txError in
-                        if !responded {
-                            responded = true
-                            if let txError = txError {
-                                continuation.resume(throwing: txError)
-                            } else {
-                                continuation.resume(returning: frameData)
-                            }
-                        }
-                    }
-                }))
-            }
-            
-            return frameFallback
+            return (frameData?.count ?? 0) > 32 ? frameData : nil
         }
     }
     
@@ -728,20 +705,25 @@ public class PTPIPSession: ObservableObject {
     }
     
     /// 发送对焦点坐标 (归一化 0.0~1.0 转换为相机像素坐标)
+    /// 使用 0x9205 ChangeAfArea (6.2.2.31)，参数: [XValue, YValue]
     public func sendAFPosition(xRatio: Float, yRatio: Float) async throws {
         guard commandConnection != nil else { return }
         let normX = UInt32(min(max(xRatio, 0.0), 1.0) * 1000.0)
         let normY = UInt32(min(max(yRatio, 0.0), 1.0) * 1000.0)
-        try await sendOperation(opCode: .nikonEndLiveView, params: [normX, normY])
+        try await sendOperation(opCode: .nikonChangeAfArea, params: [normX, normY])
     }
     
-    // MARK: - 精准 PTP/IP Data Phase 状态机 (绝不多读或丢弃 TCP 字节)
+    // MARK: - 精准 PTP/IP Data Phase 状态机
+    // ⚠️ PTP/IP 事务完整链路：OperationRequest → [StartData → DataPacket* → EndData] → OperationResponse
+    // 收到 EndDataPacket 后，TCP 流中紧接着还有一个 OperationResponse (Type 7)，
+    // 必须完整消费该 Response 包，否则它将残留在 TCP 缓冲区中，
+    // 导致下一个请求读取到的第一个包是上一个事务的残留 Response → 字节流永久错位。
     
     private func receiveFullDataTransaction(from connection: NWConnection?, completion: @escaping (Data?, Error?) -> Void) {
         var accumulatedData = Data()
         
         func fetchNextPacket() {
-            receiveSinglePacket(from: connection) { packet, error in
+            receiveSinglePacket(from: connection) { [weak self] packet, error in
                 if let error = error {
                     completion(nil, error)
                     return
@@ -771,8 +753,16 @@ public class PTPIPSession: ObservableObject {
                         accumulatedData.append(packet.payload)
                     }
                     AppLogger.shared.log("DataPhase 收到 EndData (Type 12), 累加字节数 = \(accumulatedData.count)", tag: "PTP")
-                    // 数据已完整收到，立即返回结果（绝不盲目多读 8 字节导致流错位！）
-                    completion(accumulatedData, nil)
+                    // ⚠️ 关键修复：EndData 之后必须继续读取 OperationResponse (Type 7)！
+                    // 不能在此返回，否则 Response 残留在 TCP 缓冲区会污染后续全部请求。
+                    self?.receiveSinglePacket(from: connection) { respPacket, respError in
+                        if let respPacket = respPacket, respPacket.type == .operationResponse {
+                            let respCode = respPacket.payload.safeReadUInt16LE(at: 0) ?? 0
+                            AppLogger.shared.log("DataPhase 事务完成 OperationResponse Code = \(String(format: "0x%04X", respCode))", tag: "PTP")
+                        }
+                        // 无论 Response 读取成功与否，数据已完整收取
+                        completion(accumulatedData, nil)
+                    }
                     
                 case .event:
                     // 收到相机异步通知事件 (Type 8)，记录后继续等待真正的数据包
@@ -780,7 +770,7 @@ public class PTPIPSession: ObservableObject {
                     fetchNextPacket()
                     
                 case .operationResponse:
-                    // OperationResponse (Type 7): 事务圆满结束
+                    // OperationResponse (Type 7): 无 Data Phase 的纯指令响应，事务结束
                     let respCode = packet.payload.safeReadUInt16LE(at: 0) ?? 0
                     AppLogger.shared.log("DataPhase 收到 OperationResponse (Type 7), Code = \(String(format: "0x%04X", respCode)), Payload = \(packet.payload.count)B", tag: "PTP")
                     completion(accumulatedData.isEmpty ? packet.payload : accumulatedData, nil)
