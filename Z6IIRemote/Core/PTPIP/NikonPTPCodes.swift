@@ -156,3 +156,22 @@ public struct NikonPTPValueConverter {
         }
     }
 }
+
+/// 针对网络数据包的内存安全读取扩展 (完全免疫 ARM64 未对齐崩溃 Fatal error: load from misaligned raw pointer)
+public extension Data {
+    func safeReadUInt16LE(at offset: Int) -> UInt16? {
+        guard offset >= 0, offset + 2 <= count else { return nil }
+        let b0 = UInt16(self[self.startIndex + offset])
+        let b1 = UInt16(self[self.startIndex + offset + 1])
+        return b0 | (b1 << 8)
+    }
+    
+    func safeReadUInt32LE(at offset: Int) -> UInt32? {
+        guard offset >= 0, offset + 4 <= count else { return nil }
+        let b0 = UInt32(self[self.startIndex + offset])
+        let b1 = UInt32(self[self.startIndex + offset + 1])
+        let b2 = UInt32(self[self.startIndex + offset + 2])
+        let b3 = UInt32(self[self.startIndex + offset + 3])
+        return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+    }
+}

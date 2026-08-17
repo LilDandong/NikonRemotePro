@@ -220,11 +220,8 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         
         // 2. 请求实时焦距 (GetDevicePropValue 0x5008)
         if let focalData = try? await ptpSession.requestDevicePropValue(propCode: .focalLength) {
-            if focalData.count >= 4 {
-                let rawFocal = focalData.withUnsafeBytes { $0.load(fromByteOffset: 0, as: UInt32.self).littleEndian }
-                if rawFocal > 0 && rawFocal < 200000 {
-                    lens.currentFocalLength = NikonPTPValueConverter.ptpToFocalLengthString(rawFocal)
-                }
+            if let rawFocal = focalData.safeReadUInt32LE(at: 0), rawFocal > 0, rawFocal < 200000 {
+                lens.currentFocalLength = NikonPTPValueConverter.ptpToFocalLengthString(rawFocal)
             }
         }
         
@@ -233,7 +230,7 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         cameraStatusSubject.send(status)
     }
     
-    /// 解析 PTP 属性描述包中的枚举数组 (支持自动扫描与多偏移量适配)
+    /// 解析 PTP 属性描述包中的枚举数组 (支持自动扫描与多偏移量适配，内存对齐绝对安全)
     private func parsePTPEnumValues(from data: Data) -> [String] {
         var apertures: [String] = []
         let totalCount = data.count
@@ -241,35 +238,33 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         
         // 1. 优先标准结构扫描 (在 offset 8~24 之间定位 NumberOfValues)
         for offset in 8...min(24, totalCount - 4) {
-            let countCandidate = Int(data.withUnsafeBytes { $0.load(fromByteOffset: offset, as: UInt16.self).littleEndian })
-            if countCandidate >= 3 && countCandidate <= 45 && (offset + 2 + countCandidate * 2) <= totalCount {
-                var tempAps: [String] = []
-                for i in 0..<countCandidate {
-                    let valOffset = offset + 2 + i * 2
-                    let rawVal = data.withUnsafeBytes { $0.load(fromByteOffset: valOffset, as: UInt16.self).littleEndian }
-                    if rawVal >= 90 && rawVal <= 4500 { // f/0.9 ~ f/45 合理光圈范围
-                        tempAps.append(NikonPTPValueConverter.ptpToApertureString(rawVal))
+            if let countCandidateU16 = data.safeReadUInt16LE(at: offset) {
+                let countCandidate = Int(countCandidateU16)
+                if countCandidate >= 3 && countCandidate <= 45 && (offset + 2 + countCandidate * 2) <= totalCount {
+                    var tempAps: [String] = []
+                    for i in 0..<countCandidate {
+                        let valOffset = offset + 2 + i * 2
+                        if let rawVal = data.safeReadUInt16LE(at: valOffset), rawVal >= 90 && rawVal <= 4500 {
+                            tempAps.append(NikonPTPValueConverter.ptpToApertureString(rawVal))
+                        }
                     }
-                }
-                if tempAps.count == countCandidate {
-                    return tempAps
+                    if tempAps.count == countCandidate {
+                        return tempAps
+                    }
                 }
             }
         }
         
         // 2. 备用扫描：如果整包中提取出连续合理的光圈数值
-        data.withUnsafeBytes { ptr in
-            guard let base = ptr.bindMemory(to: UInt16.self).baseAddress else { return }
-            let wordCount = totalCount / 2
-            for i in 0..<wordCount {
-                let rawVal = base[i].littleEndian
-                if rawVal >= 120 && rawVal <= 3600 && (rawVal % 10 == 0 || rawVal % 5 == 0) {
-                    let label = NikonPTPValueConverter.ptpToApertureString(rawVal)
-                    if !apertures.contains(label) {
-                        apertures.append(label)
-                    }
+        var idx = 0
+        while idx + 2 <= totalCount {
+            if let rawVal = data.safeReadUInt16LE(at: idx), rawVal >= 120 && rawVal <= 3600 && (rawVal % 10 == 0 || rawVal % 5 == 0) {
+                let label = NikonPTPValueConverter.ptpToApertureString(rawVal)
+                if !apertures.contains(label) {
+                    apertures.append(label)
                 }
             }
+            idx += 2
         }
         
         return apertures.count >= 3 ? apertures : []

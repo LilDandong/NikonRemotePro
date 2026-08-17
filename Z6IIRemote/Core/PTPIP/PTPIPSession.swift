@@ -130,10 +130,8 @@ public class PTPIPSession: ObservableObject {
                 
                 // 解析 Connection Number (Byte 0~3 of payload)
                 var connNum: UInt32 = 0
-                if ackPacket.payload.count >= 4 {
-                    connNum = ackPacket.payload.withUnsafeBytes { ptr in
-                        ptr.load(fromByteOffset: 0, as: UInt32.self).littleEndian
-                    }
+                if let parsedConnNum = ackPacket.payload.safeReadUInt32LE(at: 0) {
+                    connNum = parsedConnNum
                     DispatchQueue.main.async {
                         self?.connectionNumber = connNum
                     }
@@ -424,13 +422,12 @@ public class PTPIPSession: ObservableObject {
                 completion(nil, headerError)
                 return
             }
-            guard let headerData = headerData, headerData.count == 8 else {
-                completion(nil, CameraError.connectionFailed("报文头读取不完整"))
+            guard let headerData = headerData, headerData.count == 8,
+                  let totalLength = headerData.safeReadUInt32LE(at: 0),
+                  let typeRaw = headerData.safeReadUInt32LE(at: 4) else {
+                completion(nil, CameraError.connectionFailed("报文头解析失败"))
                 return
             }
-            
-            let totalLength = headerData.withUnsafeBytes { $0.load(fromByteOffset: 0, as: UInt32.self).littleEndian }
-            let typeRaw = headerData.withUnsafeBytes { $0.load(fromByteOffset: 4, as: UInt32.self).littleEndian }
             
             guard let packetType = PTPIPType(rawValue: typeRaw) else {
                 completion(nil, CameraError.connectionFailed("未知报文类型 \(typeRaw)"))
