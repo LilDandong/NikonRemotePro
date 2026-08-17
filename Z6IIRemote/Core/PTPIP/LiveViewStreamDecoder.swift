@@ -47,7 +47,16 @@ public class LiveViewStreamDecoder: ObservableObject {
             }
             
             if let jpegStart = jpegStartIndex {
-                let jpegData = payloadData.subdata(in: jpegStart..<payloadData.endIndex)
+                // 如果能找到 0xFF 0xD9 (EOI 结束符)，精确定位 JPEG 边界；否则取至末尾
+                var jpegEnd = payloadData.endIndex
+                for j in stride(from: payloadData.endIndex - 2, through: jpegStart, by: -1) {
+                    if payloadData[j] == 0xFF && payloadData[j + 1] == 0xD9 {
+                        jpegEnd = j + 2
+                        break
+                    }
+                }
+                
+                let jpegData = payloadData.subdata(in: jpegStart..<jpegEnd)
                 if let image = UIImage(data: jpegData) {
                     DispatchQueue.main.async {
                         self.currentFrame = image
