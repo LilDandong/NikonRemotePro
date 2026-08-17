@@ -1,10 +1,24 @@
 import Foundation
 
+/// 拍摄模式 (照片 vs 视频)
+public enum CaptureMode: String, CaseIterable, Identifiable, Codable {
+    case photo = "照片模式"
+    case movie = "视频录像"
+    
+    public var id: String { rawValue }
+    public var iconName: String {
+        switch self {
+        case .photo: return "camera.fill"
+        case .movie: return "video.fill"
+        }
+    }
+}
+
 /// 相机连接模式
 public enum ConnectionMode: String, Codable, CaseIterable, Identifiable {
     case mock = "Mock 开发者模式"
     case wifiBridge = "Wi-Fi Bridge 模式"
-    case directSDK = "Nikon SDK 直连模式"
+    case directSDK = "Nikon PTP 直连模式"
     
     public var id: String { rawValue }
     
@@ -35,7 +49,7 @@ public enum ConnectionState: Equatable {
         case .disconnected:
             return "未连接相机"
         case .discovering:
-            return "正在搜寻 Bonjour / Wi-Fi Bridge..."
+            return "正在搜寻 Bonjour / Wi-Fi..."
         case .connecting(let name):
             return "正在连接 \(name)..."
         case .connected(let mode, let name):
@@ -141,9 +155,13 @@ public enum FocusModeValue: String, CaseIterable, Identifiable, Codable {
 
 /// 实时相机的全面状态数据模型
 public struct CameraStatusModel {
-    public var batteryLevel: Int // 0 - 100%
+    public var selectedCameraModel: NikonCameraModel
+    public var batteryLevel: Int
     public var remainingShots: Int
     public var sdCardInserted: Bool
+    public var captureMode: CaptureMode
+    public var isRecordingVideo: Bool
+    public var recordingSeconds: Int
     public var currentISO: ISOMode
     public var currentAperture: ApertureValue
     public var currentShutterSpeed: ShutterSpeedValue
@@ -153,9 +171,13 @@ public struct CameraStatusModel {
     public var isCapturing: Bool
     
     public init(
-        batteryLevel: Int = 88,
-        remainingShots: Int = 1240,
+        selectedCameraModel: NikonCameraModel = CameraModelRegistry.defaultModel,
+        batteryLevel: Int = 92,
+        remainingShots: Int = 1860,
         sdCardInserted: Bool = true,
+        captureMode: CaptureMode = .photo,
+        isRecordingVideo: Bool = false,
+        recordingSeconds: Int = 0,
         currentISO: ISOMode = .iso400,
         currentAperture: ApertureValue = .f2_8,
         currentShutterSpeed: ShutterSpeedValue = .s1_250,
@@ -164,9 +186,13 @@ public struct CameraStatusModel {
         isLiveViewActive: Bool = false,
         isCapturing: Bool = false
     ) {
+        self.selectedCameraModel = selectedCameraModel
         self.batteryLevel = batteryLevel
         self.remainingShots = remainingShots
         self.sdCardInserted = sdCardInserted
+        self.captureMode = captureMode
+        self.isRecordingVideo = isRecordingVideo
+        self.recordingSeconds = recordingSeconds
         self.currentISO = currentISO
         self.currentAperture = currentAperture
         self.currentShutterSpeed = currentShutterSpeed

@@ -81,6 +81,7 @@ public class CameraViewModel: ObservableObject {
     
     /// 拍照快门
     public func triggerShutter() {
+        HapticsManager.shared.playShutterImpact()
         Task {
             do {
                 _ = try await activeService.triggerShutter()
@@ -91,38 +92,60 @@ public class CameraViewModel: ObservableObject {
         }
     }
     
+    /// 切换相机机型
+    public func selectCameraModel(_ model: NikonCameraModel) {
+        var status = cameraStatus
+        status.selectedCameraModel = model
+        self.cameraStatus = status
+        HapticsManager.shared.playDialSelection()
+    }
+    
+    /// 切换照片 / 视频录像模式
+    public func toggleCaptureMode() {
+        var status = cameraStatus
+        status.captureMode = (status.captureMode == .photo) ? .movie : .photo
+        self.cameraStatus = status
+        HapticsManager.shared.playDialSelection()
+    }
+    
     /// 参数更新方法
     public func setISO(_ iso: ISOMode) {
+        HapticsManager.shared.playDialSelection()
         Task {
             try? await activeService.setISO(iso)
         }
     }
     
     public func setAperture(_ aperture: ApertureValue) {
+        HapticsManager.shared.playDialSelection()
         Task {
             try? await activeService.setAperture(aperture)
         }
     }
     
     public func setShutterSpeed(_ speed: ShutterSpeedValue) {
+        HapticsManager.shared.playDialSelection()
         Task {
             try? await activeService.setShutterSpeed(speed)
         }
     }
     
     public func setEV(_ ev: ExposureCompensationValue) {
+        HapticsManager.shared.playDialSelection()
         Task {
             try? await activeService.setEV(ev)
         }
     }
     
     public func setFocusMode(_ mode: FocusModeValue) {
+        HapticsManager.shared.playDialSelection()
         Task {
             try? await activeService.setFocusMode(mode)
         }
     }
     
     public func toggleLiveView() {
+        HapticsManager.shared.playDialSelection()
         Task {
             try? await activeService.toggleLiveView(!cameraStatus.isLiveViewActive)
         }

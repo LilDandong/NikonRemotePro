@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>尼康极控 Pro</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -11,21 +13,22 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
+	<string>NikonRemote Pro</string>
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>2.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Z6II Remote 需要使用本地 Wi-Fi 网络探查并连接 Nikon Z6 II 相机及 Wi-Fi Bridge 设备。</string>
+	<string>尼康极控 Pro 需要使用局域网 Wi-Fi 与 Bonjour 权限，以便识别并极速连线尼康全系相机与网桥设备。</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_nikon-bridge._tcp</string>
 		<string>_http._tcp</string>
+		<string>_nikon-ptp._tcp</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

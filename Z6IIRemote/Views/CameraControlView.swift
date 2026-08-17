@@ -2,7 +2,11 @@ import SwiftUI
 
 struct CameraControlView: View {
     @ObservedObject var viewModel: CameraViewModel
+    
     @State private var selectedTabSegment: ControlTab = .exposure
+    @State private var showingHistogram: Bool = true
+    @State private var showingIntervalometer: Bool = false
+    @State private var showingCameraModelPicker: Bool = false
     
     enum ControlTab: String, CaseIterable, Identifiable {
         case exposure = "曝光参数"
@@ -14,18 +18,23 @@ struct CameraControlView: View {
     var body: some View {
         NavigationView {
             VStack(spacing: 0) {
-                // 1. 机身顶栏 HUD 状态
+                // 1. 机身顶栏 HUD 状态 (Dark Studio)
                 hudHeaderView
                     .padding(.horizontal)
                     .padding(.vertical, 8)
                     .background(Color(UIColor.secondarySystemBackground))
                 
-                // 2. LiveView 实时取景窗口
+                // 2. LiveView 实时取景窗口 (含直方图与高光警告)
                 liveViewFrame
                     .frame(height: 240)
                     .background(Color.black)
                 
-                // 3. 曝光控制快捷面板
+                // 3. 模式控制栏 (照片/视频 REC 模式 + 延时摄影)
+                modeSelectorBar
+                    .padding(.vertical, 6)
+                    .background(Color(UIColor.tertiarySystemBackground))
+                
+                // 4. 曝光控制面板
                 VStack(spacing: 12) {
                     Picker("控制切页", selection: $selectedTabSegment) {
                         ForEach(ControlTab.allCases) { tab in
@@ -49,16 +58,38 @@ struct CameraControlView: View {
                         .padding(.horizontal)
                     }
                     
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 4)
                     
-                    // 4. 底栏快门拍摄控制
+                    // 5. 底栏快门/录像拍摄控制
                     shutterControlBar
-                        .padding(.vertical, 12)
+                        .padding(.vertical, 10)
                         .background(Color(UIColor.systemBackground))
                 }
             }
-            .navigationTitle("Z6 II 远程遥控")
+            .navigationTitle(viewModel.cameraStatus.selectedCameraModel.name)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button(action: {
+                        showingCameraModelPicker = true
+                    }) {
+                        Label("切换机型", systemImage: "camera.trianglebadge.exclamationmark")
+                            .font(.caption)
+                    }
+                }
+            }
+            .sheet(isPresented: $showingIntervalometer) {
+                IntervalometerSheet {
+                    viewModel.triggerShutter()
+                }
+            }
+            .confirmationDialog("选择相连接的尼康相机机型", isPresented: $showingCameraModelPicker, titleVisibility: .visible) {
+                ForEach(CameraModelRegistry.allModels) { model in
+                    Button(model.name) {
+                        viewModel.selectCameraModel(model)
+                    }
+                }
+            }
             .alert("操作提示", isPresented: $viewModel.showingErrorAlert, actions: {
                 Button("确定", role: .cancel) {}
             }, message: {
@@ -81,11 +112,11 @@ struct CameraControlView: View {
             
             Spacer()
             
-            // SD 卡剩余张数
+            // 卡槽与存量
             HStack(spacing: 4) {
                 Image(systemName: "sdcard.fill")
                     .foregroundColor(.blue)
-                Text("\(viewModel.cameraStatus.remainingShots) 张")
+                Text("\(viewModel.cameraStatus.remainingShots) 张 (\(viewModel.cameraStatus.selectedCameraModel.cardType))")
                     .font(.caption)
                     .bold()
             }
@@ -97,7 +128,7 @@ struct CameraControlView: View {
                 if case .connected(let mode, _) = viewModel.connectionState {
                     Image(systemName: mode.iconName)
                         .foregroundColor(mode == .mock ? .orange : .green)
-                    Text(mode == .mock ? "MOCK 模式" : "LIVE")
+                    Text(mode == .mock ? "MOCK" : "PTP LIVE")
                         .font(.caption2)
                         .bold()
                         .padding(.horizontal, 6)
@@ -118,16 +149,16 @@ struct CameraControlView: View {
     private var liveViewFrame: some View {
         ZStack {
             if viewModel.cameraStatus.isLiveViewActive {
-                // 模拟画面闪烁与网格线
+                // 模拟 LiveView
                 VStack {
                     Spacer()
                     HStack {
                         Spacer()
-                        VStack(spacing: 8) {
+                        VStack(spacing: 6) {
                             ProgressView()
                                 .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                            Text("[ 模拟 LiveView 画面 60fps ]")
-                                .font(.caption)
+                            Text("[ LiveView 实时传输中 60fps ]")
+                                .font(.caption2)
                                 .foregroundColor(.white.opacity(0.8))
                         }
                         Spacer()
@@ -140,36 +171,42 @@ struct CameraControlView: View {
                     Path { path in
                         let w = geo.size.width
                         let h = geo.size.height
-                        // 竖线
-                        path.move(to: CGPoint(x: w / 3, y: 0))
-                        path.addLine(to: CGPoint(x: w / 3, y: h))
-                        path.move(to: CGPoint(x: w * 2 / 3, y: 0))
-                        path.addLine(to: CGPoint(x: w * 2 / 3, y: h))
-                        // 横线
-                        path.move(to: CGPoint(x: 0, y: h / 3))
-                        path.addLine(to: CGPoint(x: w, y: h / 3))
-                        path.move(to: CGPoint(x: 0, y: h * 2 / 3))
-                        path.addLine(to: CGPoint(x: w, y: h * 2 / 3))
+                        path.move(to: CGPoint(x: w / 3, y: 0)); path.addLine(to: CGPoint(x: w / 3, y: h))
+                        path.move(to: CGPoint(x: w * 2 / 3, y: 0)); path.addLine(to: CGPoint(x: w * 2 / 3, y: h))
+                        path.move(to: CGPoint(x: 0, y: h / 3)); path.addLine(to: CGPoint(x: w, y: h / 3))
+                        path.move(to: CGPoint(x: 0, y: h * 2 / 3)); path.addLine(to: CGPoint(x: w, y: h * 2 / 3))
                     }
-                    .stroke(Color.white.opacity(0.2), lineWidth: 1)
+                    .stroke(Color.white.opacity(0.25), lineWidth: 1)
                 }
                 
-                // 模拟绿框对焦点
+                // 模拟对焦点框
                 Rectangle()
                     .stroke(Color.green, lineWidth: 1.5)
                     .frame(width: 44, height: 44)
+                
+                // 浮动 RGB 直方图 Overlay
+                if showingHistogram {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            HistogramView()
+                                .padding(8)
+                        }
+                        Spacer()
+                    }
+                }
             } else {
                 VStack(spacing: 12) {
                     Image(systemName: "video.slash")
                         .font(.system(size: 40))
                         .foregroundColor(.gray)
-                    Text("LiveView 已关闭")
+                    Text("LiveView 实时取景未开启")
                         .font(.subheadline)
                         .foregroundColor(.gray)
                     Button(action: {
                         viewModel.toggleLiveView()
                     }) {
-                        Text("开启取景")
+                        Text("开启实时取景")
                             .font(.caption)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 6)
@@ -182,12 +219,54 @@ struct CameraControlView: View {
         }
     }
     
+    // MARK: - 模式控制条 (照片 / 视频 / 延时摄影)
+    private var modeSelectorBar: some View {
+        HStack(spacing: 16) {
+            // 照片 / 视频 模式切换
+            Button(action: {
+                viewModel.toggleCaptureMode()
+            }) {
+                HStack(spacing: 4) {
+                    Image(systemName: viewModel.cameraStatus.captureMode.iconName)
+                    Text(viewModel.cameraStatus.captureMode.rawValue)
+                        .font(.caption)
+                        .bold()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(viewModel.cameraStatus.captureMode == .movie ? Color.red.opacity(0.2) : Color.blue.opacity(0.2))
+                .foregroundColor(viewModel.cameraStatus.captureMode == .movie ? .red : .blue)
+                .cornerRadius(12)
+            }
+            
+            Spacer()
+            
+            // 直方图开关
+            Button(action: {
+                showingHistogram.toggle()
+            }) {
+                Label("直方图", systemImage: "chart.bar.fill")
+                    .font(.caption)
+                    .foregroundColor(showingHistogram ? .blue : .gray)
+            }
+            
+            // 延时摄影弹窗
+            Button(action: {
+                showingIntervalometer = true
+            }) {
+                Label("延时连拍", systemImage: "timer")
+                    .font(.caption)
+                    .foregroundColor(.orange)
+            }
+        }
+        .padding(.horizontal)
+    }
+    
     // MARK: - 曝光参数面板
     private var exposureControlPanel: some View {
         VStack(spacing: 12) {
-            // ISO 轮播/选择
             paramPickerRow(
-                title: "ISO 感光度",
+                title: "ISO 感光度 (Max \(viewModel.cameraStatus.selectedCameraModel.maxISO))",
                 selectedValue: viewModel.cameraStatus.currentISO.rawValue,
                 items: ISOMode.allCases.map { $0.rawValue }
             ) { newValue in
@@ -196,7 +275,6 @@ struct CameraControlView: View {
                 }
             }
             
-            // 光圈
             paramPickerRow(
                 title: "光圈 (Aperture)",
                 selectedValue: viewModel.cameraStatus.currentAperture.rawValue,
@@ -207,7 +285,6 @@ struct CameraControlView: View {
                 }
             }
             
-            // 快门速度
             paramPickerRow(
                 title: "快门速度 (Shutter)",
                 selectedValue: viewModel.cameraStatus.currentShutterSpeed.rawValue,
@@ -218,7 +295,6 @@ struct CameraControlView: View {
                 }
             }
             
-            // EV 补偿
             paramPickerRow(
                 title: "曝光补偿 (EV)",
                 selectedValue: viewModel.cameraStatus.currentEV.rawValue,
@@ -271,9 +347,9 @@ struct CameraControlView: View {
             .cornerRadius(8)
             
             HStack {
-                Text("照片存储路径")
+                Text("最高视频规格")
                 Spacer()
-                Text("SD 卡 1 (RAW + FINE)")
+                Text(viewModel.cameraStatus.selectedCameraModel.maxVideoResolution)
                     .foregroundColor(.secondary)
             }
             .padding()
@@ -320,7 +396,7 @@ struct CameraControlView: View {
         .cornerRadius(8)
     }
     
-    // MARK: - 底部大圆形快门按钮
+    // MARK: - 底部大圆形快门/录像按钮
     private var shutterControlBar: some View {
         HStack(spacing: 32) {
             Button(action: {
@@ -334,12 +410,12 @@ struct CameraControlView: View {
                 .foregroundColor(.blue)
             }
             
-            // 快门大按键
+            // 快门/REC 大按键
             Button(action: {
                 if viewModel.connectionState.isConnected {
                     viewModel.triggerShutter()
                 } else {
-                    viewModel.errorMessage = "相机未连接，请前往【设备连接】选项卡搜索 Bonjour 网络设备或开启 Mock 模拟器。"
+                    viewModel.errorMessage = "相机未连接，请前往【设备连接】选项卡搜索网络设备或开启 Mock 模拟器。"
                     viewModel.showingErrorAlert = true
                 }
             }) {
@@ -349,7 +425,7 @@ struct CameraControlView: View {
                         .frame(width: 72, height: 72)
                     
                     Circle()
-                        .fill(viewModel.cameraStatus.isCapturing ? Color.red : Color.white)
+                        .fill(viewModel.cameraStatus.captureMode == .movie ? Color.red : (viewModel.cameraStatus.isCapturing ? Color.red : Color.white))
                         .frame(width: 60, height: 60)
                         .shadow(radius: 4)
                     
@@ -361,13 +437,15 @@ struct CameraControlView: View {
             }
             .opacity(viewModel.connectionState.isConnected ? 1.0 : 0.5)
             
-            Button(action: {}) {
+            Button(action: {
+                showingIntervalometer = true
+            }) {
                 VStack(spacing: 4) {
-                    Image(systemName: "waveform")
-                    Text("直方图")
+                    Image(systemName: "timer")
+                    Text("延时")
                         .font(.caption2)
                 }
-                .foregroundColor(.gray)
+                .foregroundColor(.orange)
             }
         }
     }

@@ -7,7 +7,12 @@ struct ContentView: View {
         TabView {
             CameraControlView(viewModel: viewModel)
                 .tabItem {
-                    Label("操控", systemImage: "camera.fill")
+                    Label("遥控", systemImage: "camera.aperture")
+                }
+            
+            GalleryView(viewModel: viewModel)
+                .tabItem {
+                    Label("图库", systemImage: "photo.stack.fill")
                 }
             
             ConnectionView(viewModel: viewModel)
@@ -17,7 +22,7 @@ struct ContentView: View {
             
             SettingsView(viewModel: viewModel)
                 .tabItem {
-                    Label("设置", systemImage: "gearshape")
+                    Label("系统", systemImage: "gearshape.fill")
                 }
         }
         .accentColor(.blue)
