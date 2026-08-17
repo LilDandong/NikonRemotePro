@@ -422,6 +422,7 @@ public class PTPIPSession: ObservableObject {
                 self.sessionQueue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
                     if !responded {
                         responded = true
+                        AppLogger.shared.log("requestLiveViewData 超过 \(timeoutMs)ms 未收到相机数据包", tag: "LiveView", isError: true)
                         continuation.resume(returning: nil)
                     }
                 }
@@ -645,11 +646,10 @@ public class PTPIPSession: ObservableObject {
                 
                 switch packet.type {
                 case .startDataPacket:
-                    // StartData (Type 9): 提取期待长度后，立即读取下一个数据包
+                    AppLogger.shared.log("DataPhase 收到 StartData (Type 9)", tag: "PTP")
                     fetchNextPacket()
                     
                 case .dataPacket:
-                    // DataPacket (Type 10): 剥离 4B TransactionID 并累加数据，继续等待
                     if packet.payload.count > 4 {
                         accumulatedData.append(packet.payload.subdata(in: 4..<packet.payload.count))
                     } else {
@@ -658,12 +658,12 @@ public class PTPIPSession: ObservableObject {
                     fetchNextPacket()
                     
                 case .endDataPacket:
-                    // EndDataPacket (Type 12): 数据传输结束！
                     if packet.payload.count > 4 {
                         accumulatedData.append(packet.payload.subdata(in: 4..<packet.payload.count))
                     } else {
                         accumulatedData.append(packet.payload)
                     }
+                    AppLogger.shared.log("DataPhase 收到 EndData (Type 12), 累加字节数 = \(accumulatedData.count)", tag: "PTP")
                     // 数据已完整收到，立即返回结果（绝不盲目多读 8 字节导致流错位！）
                     completion(accumulatedData, nil)
                     
@@ -674,6 +674,8 @@ public class PTPIPSession: ObservableObject {
                     
                 case .operationResponse:
                     // OperationResponse (Type 7): 事务圆满结束
+                    let respCode = packet.payload.safeReadUInt16LE(at: 0) ?? 0
+                    AppLogger.shared.log("DataPhase 收到 OperationResponse (Type 7), Code = \(String(format: "0x%04X", respCode)), Payload = \(packet.payload.count)B", tag: "PTP")
                     completion(accumulatedData.isEmpty ? packet.payload : accumulatedData, nil)
                     
                 default:
