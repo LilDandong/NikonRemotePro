@@ -164,7 +164,12 @@ struct ConnectionView: View {
                 viewModel.startDiscovery()
             }
             .alert("操作提示", isPresented: $viewModel.showingErrorAlert) {
-                Button("确定", role: .cancel) {}
+                if viewModel.errorMessage?.contains("设置") == true {
+                    Button("前往系统设置") {
+                        viewModel.hotspotManager.openSystemSettings()
+                    }
+                }
+                Button("好的", role: .cancel) {}
             } message: {
                 Text(viewModel.errorMessage ?? "")
             }

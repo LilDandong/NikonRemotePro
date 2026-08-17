@@ -1,8 +1,8 @@
 import Foundation
 import NetworkExtension
+import UIKit
 
 /// iOS 应用内原生 Wi-Fi 热点连接管理器 (NEHotspotConfigurationManager)
-/// 允许用户在不离开 App 的情况下，弹出 iOS 原生系统弹窗直接加入相机的 Wi-Fi 热点
 @MainActor
 public class HotspotManager: ObservableObject {
     @Published public private(set) var isConnectingHotspot: Bool = false
@@ -30,18 +30,31 @@ public class HotspotManager: ObservableObject {
                 Task { @MainActor in
                     self.isConnectingHotspot = false
                     if let error = error {
-                        self.hotspotError = error.localizedDescription
-                        continuation.resume(throwing: CameraError.connectionFailed(error.localizedDescription))
+                        let nsError = error as NSError
+                        // 判断是否为个人免费证书受限的 nehelper 错误 (Code 8 / Connection invalid)
+                        if nsError.domain == NEHotspotConfigurationErrorDomain && (nsError.code == 8 || nsError.code == 1) {
+                            let msg = "iOS 限制了个人免费证书的弹窗 API。请在手机【设置 -> Wi-Fi】连接相机热点后，轻按下方绿色的【已连 Wi-Fi，直接握手】即可控制！"
+                            self.hotspotError = msg
+                            continuation.resume(throwing: CameraError.connectionFailed(msg))
+                        } else {
+                            self.hotspotError = error.localizedDescription
+                            continuation.resume(throwing: CameraError.connectionFailed(error.localizedDescription))
+                        }
                     } else {
-                        // 成功加入 Wi-Fi 热点
                         continuation.resume(returning: true)
                     }
                 }
             }
         }
         #else
-        // macOS 上提示
         throw CameraError.connectionFailed("App 内原生系统 Wi-Fi 弹窗为 iOS 专属功能")
         #endif
+    }
+    
+    /// 辅助方法：一键直达系统设置页面
+    public func openSystemSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString), UIApplication.shared.canOpenURL(url) {
+            UIApplication.shared.open(url)
+        }
     }
 }
