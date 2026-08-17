@@ -3,7 +3,10 @@ import Network
 import Combine
 
 /// 基于 Network.framework 的高性能双通道 PTP/IP 网络会话 (PTPIPSession)
-/// 运行于独立后台队列，完全不占用 iOS 主线程/UI 渲染资源，杜绝高频取景流导致的 UI 卡死与黑屏。
+/// 针对相机热点 (无公网 Internet 的私有局域网 Wi-Fi) 进行底层 TCP 堆栈优化：
+/// 1. 明确禁用蜂窝数据降级 (prohibitedInterfaceTypes = [.cellular])，彻底解决 iOS Wi-Fi Assist 抢占导致的 channel-flow 失败；
+/// 2. 启用 TCP_NODELAY 与保活，降低取景延迟；
+/// 3. 双通道握手 (Command + Event) 保证真机协议稳定。
 public class PTPIPSession: ObservableObject {
     @Published public private(set) var isConnected: Bool = false
     @Published public private(set) var connectionNumber: UInt32 = 0
@@ -20,6 +23,20 @@ public class PTPIPSession: ObservableObject {
     private var portEndpoint: NWEndpoint.Port?
     
     public init() {}
+    
+    /// 构建相机专用的网络参数配置
+    private func createCameraConnectionParameters() -> NWParameters {
+        let tcpOptions = NWProtocolTCP.Options()
+        tcpOptions.enableKeepalive = true
+        tcpOptions.keepaliveIdle = 10
+        tcpOptions.noDelay = true // 禁用 Nagle 算法，消除网络封包等待
+        
+        let params = NWParameters(tls: nil, tcp: tcpOptions)
+        params.prohibitExpensivePaths = false // 允许私有 Wi-Fi 热点
+        params.prohibitedInterfaceTypes = [.cellular] // 彻底禁止使用蜂窝数据，防止 iOS 路由冲突
+        params.serviceClass = .interactiveVideo // 提升流媒体数据优先级
+        return params
+    }
     
     /// 递增获取 Transaction ID
     public func nextTransactionID() -> UInt32 {
@@ -42,8 +59,9 @@ public class PTPIPSession: ObservableObject {
         self.hostEndpoint = hEndpoint
         self.portEndpoint = pEndpoint
         
-        // 1. 初始化 Command 物理连接
-        let connection = NWConnection(host: hEndpoint, port: pEndpoint, using: .tcp)
+        // 1. 初始化 Command 物理连接 (采用专为相机直连定制的 NWParameters)
+        let params = createCameraConnectionParameters()
+        let connection = NWConnection(host: hEndpoint, port: pEndpoint, using: params)
         self.commandConnection = connection
         
         return try await withCheckedThrowingContinuation { continuation in
@@ -134,7 +152,8 @@ public class PTPIPSession: ObservableObject {
             return
         }
         
-        let eConn = NWConnection(host: host, port: port, using: .tcp)
+        let params = createCameraConnectionParameters()
+        let eConn = NWConnection(host: host, port: port, using: params)
         self.eventConnection = eConn
         
         var eventResponded = false
