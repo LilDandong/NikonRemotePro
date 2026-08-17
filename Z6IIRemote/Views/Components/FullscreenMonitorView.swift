@@ -26,14 +26,17 @@ struct FullscreenMonitorView: View {
                             .aspectRatio(contentMode: .fit)
                             .frame(width: geo.size.width, height: geo.size.height)
                     } else {
-                        // 占位
-                        VStack(spacing: 8) {
-                            Image(systemName: "camera.viewfinder")
-                                .font(.system(size: 60))
-                                .foregroundColor(.white.opacity(0.1))
-                            Text(viewModel.cameraStatus.selectedCameraModel.name)
-                                .font(.system(size: 16, weight: .bold, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.2))
+                        // 信号采集中清晰指示
+                        VStack(spacing: 12) {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: .cyan))
+                                .scaleEffect(1.4)
+                            Text("LiveView 信号采集中...")
+                                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                                .foregroundColor(.cyan)
+                            Text("点击任意位置唤出退出按钮")
+                                .font(.caption2)
+                                .foregroundColor(.gray)
                         }
                     }
                     

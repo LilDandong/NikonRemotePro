@@ -204,6 +204,15 @@ struct CameraControlView: View {
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
                                 .frame(width: geo.size.width, height: geo.size.height)
+                        } else {
+                            VStack(spacing: 8) {
+                                ProgressView()
+                                    .progressViewStyle(CircularProgressViewStyle(tint: .cyan))
+                                    .scaleEffect(1.1)
+                                Text("LiveView 信号采集中...")
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .foregroundColor(.cyan.opacity(0.8))
+                            }
                         }
                         
                         // 2. 九宫格辅助线
