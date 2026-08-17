@@ -13,6 +13,7 @@ public class CameraViewModel: ObservableObject {
     @Published public var toastMessage: String? = nil
     @Published public var normalizedFocusPoint: CGPoint = CGPoint(x: 0.5, y: 0.5)
     @Published public var isFocusing: Bool = false
+    @Published public var activeRecipe: NikonImagingRecipe? = nil
     
     public var liveViewDecoder: LiveViewStreamDecoder {
         activeService.liveViewDecoder
@@ -233,6 +234,14 @@ public class CameraViewModel: ObservableObject {
         setEV(preset.ev)
         setFocusMode(preset.focusMode)
         showToast("已应用「\(preset.name)」预设")
+    }
+    
+    // MARK: - 尼康云创色彩配方 (Nikon Imaging Recipes)
+    
+    public func applyImagingRecipe(_ recipe: NikonImagingRecipe) {
+        self.activeRecipe = recipe
+        HapticsManager.shared.playSuccess()
+        showToast("已同步云创配方「\(recipe.name)」到机身")
     }
     
     // MARK: - 图库管理

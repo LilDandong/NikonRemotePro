@@ -31,6 +31,7 @@
 		B1000024 /* LiveViewStreamDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000024 /* LiveViewStreamDecoder.swift */; };
 		B1000025 /* PhotoLibraryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000025 /* PhotoLibraryManager.swift */; };
 		B1000026 /* PTPHeartbeatManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000026 /* PTPHeartbeatManager.swift */; };
+		B1000027 /* NikonImagingRecipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000027 /* NikonImagingRecipe.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -60,6 +61,7 @@
 		F1000024 /* LiveViewStreamDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveViewStreamDecoder.swift; sourceTree = "<group>"; };
 		F1000025 /* PhotoLibraryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLibraryManager.swift; sourceTree = "<group>"; };
 		F1000026 /* PTPHeartbeatManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTPHeartbeatManager.swift; sourceTree = "<group>"; };
+		F1000027 /* NikonImagingRecipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonImagingRecipe.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -102,6 +104,7 @@
 				F1000003 /* CameraModels.swift */,
 				F1000017 /* CameraModelRegistry.swift */,
 				F1000022 /* ExposurePreset.swift */,
+				F1000027 /* NikonImagingRecipe.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -262,6 +265,7 @@
 				B1000024 /* LiveViewStreamDecoder.swift in Sources */,
 				B1000025 /* PhotoLibraryManager.swift in Sources */,
 				B1000026 /* PTPHeartbeatManager.swift in Sources */,
+				B1000027 /* NikonImagingRecipe.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

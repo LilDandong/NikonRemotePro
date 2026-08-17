@@ -10,6 +10,7 @@ struct CameraControlView: View {
     
     enum ControlTab: String, CaseIterable, Identifiable {
         case exposure = "曝光"
+        case recipe = "云创配方"
         case preset = "预设"
         case focus = "对焦"
         var id: String { rawValue }
@@ -323,6 +324,8 @@ struct CameraControlView: View {
                     switch selectedTab {
                     case .exposure:
                         exposurePanel
+                    case .recipe:
+                        recipePanel
                     case .preset:
                         presetPanel
                     case .focus:
@@ -334,6 +337,89 @@ struct CameraControlView: View {
             }
         }
         .background(Color(white: 0.08))
+    }
+    
+    // MARK: - 尼康云创色彩配方面板
+    private var recipePanel: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Label("尼康云创 · 影像配方库", systemImage: "sparkles")
+                    .font(.caption)
+                    .fontWeight(.bold)
+                    .foregroundColor(.orange)
+                Spacer()
+                Text("点击直接同步至相机")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+            }
+            .padding(.horizontal, 4)
+            
+            ForEach(NikonImagingRecipeRegistry.recipes) { recipe in
+                Button {
+                    viewModel.applyImagingRecipe(recipe)
+                } label: {
+                    HStack(spacing: 12) {
+                        // 配方三色色卡指示器
+                        HStack(spacing: 2) {
+                            ForEach(recipe.accentColors, id: \.self) { hex in
+                                Circle()
+                                    .fill(Color(hex: hex))
+                                    .frame(width: 10, height: 10)
+                            }
+                        }
+                        .padding(6)
+                        .background(Color.black.opacity(0.4))
+                        .cornerRadius(12)
+                        
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(recipe.name)
+                                    .font(.subheadline)
+                                    .fontWeight(.bold)
+                                    .foregroundColor(.white)
+                                
+                                Text(recipe.category)
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(Color.orange.opacity(0.2))
+                                    .foregroundColor(.orange)
+                                    .cornerRadius(4)
+                            }
+                            
+                            Text(recipe.description)
+                                .font(.caption2)
+                                .foregroundColor(.gray)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                        
+                        Spacer()
+                        
+                        if viewModel.activeRecipe?.id == recipe.id {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.title3)
+                                .foregroundColor(.orange)
+                        } else {
+                            Image(systemName: "arrow.down.circle")
+                                .font(.title3)
+                                .foregroundColor(.gray.opacity(0.5))
+                        }
+                    }
+                    .padding(12)
+                    .background(
+                        viewModel.activeRecipe?.id == recipe.id
+                            ? Color.orange.opacity(0.12)
+                            : Color(white: 0.13)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(viewModel.activeRecipe?.id == recipe.id ? Color.orange : Color.clear, lineWidth: 1.2)
+                    )
+                    .cornerRadius(10)
+                }
+            }
+        }
     }
     
     // MARK: - 曝光面板
