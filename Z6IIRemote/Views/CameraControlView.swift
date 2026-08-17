@@ -8,10 +8,13 @@ struct CameraControlView: View {
     @State private var showIntervalometer: Bool = false
     @State private var showCameraModelPicker: Bool = false
     
+    @ObservedObject private var cloudAuthService = NikonCloudAuthService.shared
+    
     enum ControlTab: String, CaseIterable, Identifiable {
         case exposure = "曝光"
+        case advanced = "高级/HDR"
         case recipe = "云创配方"
-        case preset = "预设"
+        case preset = "场景预设"
         case focus = "对焦"
         var id: String { rawValue }
     }
@@ -111,7 +114,7 @@ struct CameraControlView: View {
     
     // MARK: - 状态 HUD
     private var statusHUD: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             Label("\(viewModel.cameraStatus.batteryLevel)%", systemImage: batteryIcon)
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .foregroundColor(viewModel.cameraStatus.batteryLevel > 20 ? .green : .red)
@@ -119,6 +122,16 @@ struct CameraControlView: View {
             Label("\(viewModel.cameraStatus.remainingShots)", systemImage: "sdcard")
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .foregroundColor(.cyan)
+            
+            if viewModel.cameraStatus.currentHDRMode != .off {
+                Text("HDR")
+                    .font(.system(size: 9, weight: .bold))
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(Color.purple.opacity(0.3))
+                    .foregroundColor(.purple)
+                    .cornerRadius(3)
+            }
             
             Spacer()
             
@@ -143,7 +156,7 @@ struct CameraControlView: View {
         return "battery.25"
     }
     
-    // MARK: - 取景框
+    // MARK: - 取景框 (带真机流渲染与点按对焦)
     private var liveViewArea: some View {
         ZStack {
             Color.black
@@ -151,7 +164,7 @@ struct CameraControlView: View {
             if viewModel.cameraStatus.isLiveViewActive {
                 GeometryReader { geo in
                     ZStack {
-                        // 1. 真实视频帧流渲染 (若无则显示暗房黑底)
+                        // 1. 真实视频帧流渲染
                         if let frame = viewModel.liveViewDecoder.currentFrame {
                             Image(uiImage: frame)
                                 .resizable()
@@ -173,7 +186,7 @@ struct CameraControlView: View {
                         }
                         .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
                         
-                        // 3. 动态对焦点 (跟随手指点按位置平滑移动)
+                        // 3. 动态对焦点 (点按平移动画)
                         RoundedRectangle(cornerRadius: 2)
                             .stroke(viewModel.isFocusing ? Color.yellow : Color.green, lineWidth: 1.5)
                             .frame(width: 44, height: 44)
@@ -224,14 +237,15 @@ struct CameraControlView: View {
                     Spacer()
                 }
                 
-                // 底部曝光参数浮标
+                // 底部曝光参数浮标 (带白平衡与测光状态)
                 VStack {
                     Spacer()
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
                         paramBadge(viewModel.cameraStatus.currentAperture.rawValue, color: .orange)
                         paramBadge(viewModel.cameraStatus.currentShutterSpeed.rawValue, color: .cyan)
                         paramBadge(viewModel.cameraStatus.currentISO.rawValue, color: .yellow)
                         paramBadge(viewModel.cameraStatus.currentEV.rawValue, color: .green)
+                        paramBadge(viewModel.cameraStatus.currentWhiteBalance.icon, isIcon: true, color: .blue)
                     }
                     .padding(.bottom, 8)
                 }
@@ -254,14 +268,21 @@ struct CameraControlView: View {
         }
     }
     
-    private func paramBadge(_ text: String, color: Color = .white) -> some View {
-        Text(text)
-            .font(.system(size: 10, weight: .bold, design: .monospaced))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.15))
-            .foregroundColor(color)
-            .cornerRadius(4)
+    private func paramBadge(_ text: String, isIcon: Bool = false, color: Color = .white) -> some View {
+        Group {
+            if isIcon {
+                Image(systemName: text)
+                    .font(.system(size: 10, weight: .bold))
+            } else {
+                Text(text)
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(color.opacity(0.15))
+        .foregroundColor(color)
+        .cornerRadius(4)
     }
     
     // MARK: - 模式工具栏
@@ -307,7 +328,7 @@ struct CameraControlView: View {
         .background(Color(white: 0.1))
     }
     
-    // MARK: - 参数面板
+    // MARK: - 参数主面板
     private var parameterPanel: some View {
         VStack(spacing: 0) {
             Picker("", selection: $selectedTab) {
@@ -324,6 +345,8 @@ struct CameraControlView: View {
                     switch selectedTab {
                     case .exposure:
                         exposurePanel
+                    case .advanced:
+                        advancedPanel
                     case .recipe:
                         recipePanel
                     case .preset:
@@ -339,80 +362,187 @@ struct CameraControlView: View {
         .background(Color(white: 0.08))
     }
     
-    @ObservedObject private var cloudAuthService = NikonCloudAuthService.shared
+    // MARK: - 曝光基础面板
+    private var exposurePanel: some View {
+        VStack(spacing: 8) {
+            dialRow("ISO", value: viewModel.cameraStatus.currentISO.rawValue, items: ISOMode.allCases.map(\.rawValue)) {
+                if let v = ISOMode(rawValue: $0) { viewModel.setISO(v) }
+            }
+            dialRow("光圈", value: viewModel.cameraStatus.currentAperture.rawValue, items: ApertureValue.allCases.map(\.rawValue)) {
+                if let v = ApertureValue(rawValue: $0) { viewModel.setAperture(v) }
+            }
+            dialRow("快门", value: viewModel.cameraStatus.currentShutterSpeed.rawValue, items: ShutterSpeedValue.allCases.map(\.rawValue)) {
+                if let v = ShutterSpeedValue(rawValue: $0) { viewModel.setShutterSpeed(v) }
+            }
+            dialRow("EV 曝光补偿", value: viewModel.cameraStatus.currentEV.rawValue, items: ExposureCompensationValue.allCases.map(\.rawValue)) {
+                if let v = ExposureCompensationValue(rawValue: $0) { viewModel.setEV(v) }
+            }
+        }
+    }
     
-    // MARK: - 尼康云创色彩配方面板
-    private var recipePanel: some View {
+    // MARK: - 高级控制面板 (AEB 包围曝光 / HDR / 白平衡 / 测光)
+    private var advancedPanel: some View {
         VStack(spacing: 12) {
-            // 尼康云创官方连接与同步卡片
-            VStack(spacing: 6) {
+            // 自动包围曝光 (AEB) 卡片
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    ZStack {
-                        Circle()
-                            .fill(LinearGradient(colors: [.yellow, .orange], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: 28, height: 28)
-                        Image(systemName: "icloud.fill")
-                            .font(.system(size: 14))
-                            .foregroundColor(.black)
-                    }
-                    
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text("尼康云创 · 色彩同步网关")
-                                .font(.caption)
-                                .fontWeight(.bold)
-                                .foregroundColor(.white)
-                            
-                            Text("已打通")
-                                .font(.system(size: 8, weight: .bold))
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 1)
-                                .background(Color.green.opacity(0.2))
-                                .foregroundColor(.green)
-                                .cornerRadius(3)
-                        }
-                        Text("支持一键将大师云创胶片配方直下注入 Z6 II 机身")
-                            .font(.system(size: 9))
-                            .foregroundColor(.gray)
-                    }
-                    
+                    Label("自动包围曝光 (AEB Bracketing)", systemImage: "square.3.layers.3d.down.right")
+                        .font(.caption)
+                        .fontWeight(.bold)
+                        .foregroundColor(.purple)
                     Spacer()
-                    
-                    Button {
-                        Task { await cloudAuthService.syncCloudRecipes() }
-                    } label: {
-                        HStack(spacing: 3) {
-                            if cloudAuthService.isSyncing {
-                                ProgressView()
-                                    .scaleEffect(0.6)
-                            } else {
-                                Image(systemName: "arrow.triangle.2.circlepath")
-                                    .font(.caption2)
-                            }
-                            Text("刷新")
-                                .font(.caption2)
-                                .fontWeight(.bold)
+                    Text(viewModel.cameraStatus.bracketingConfig.description)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+                
+                HStack(spacing: 8) {
+                    // 张数选择
+                    ForEach([3, 5, 7], id: \.self) { count in
+                        Button {
+                            var cfg = viewModel.cameraStatus.bracketingConfig
+                            cfg.numberOfShots = count
+                            viewModel.setBracketingConfig(cfg)
+                        } label: {
+                            Text("\(count) 张")
+                                .font(.system(size: 11, weight: viewModel.cameraStatus.bracketingConfig.numberOfShots == count ? .bold : .regular))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                                .background(viewModel.cameraStatus.bracketingConfig.numberOfShots == count ? Color.purple : Color(white: 0.15))
+                                .foregroundColor(.white)
+                                .cornerRadius(6)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.orange.opacity(0.2))
-                        .foregroundColor(.orange)
-                        .cornerRadius(6)
+                    }
+                    
+                    // 步长选择
+                    ForEach([0.3, 0.7, 1.0, 2.0], id: \.self) { step in
+                        Button {
+                            var cfg = viewModel.cameraStatus.bracketingConfig
+                            cfg.evStep = step
+                            viewModel.setBracketingConfig(cfg)
+                        } label: {
+                            Text("±\(String(format: "%.1f", step))")
+                                .font(.system(size: 11, weight: viewModel.cameraStatus.bracketingConfig.evStep == step ? .bold : .regular))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                                .background(viewModel.cameraStatus.bracketingConfig.evStep == step ? Color.purple : Color(white: 0.15))
+                                .foregroundColor(.white)
+                                .cornerRadius(6)
+                        }
                     }
                 }
-                .padding(10)
-                .background(Color(white: 0.12))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.3), lineWidth: 1))
-                .cornerRadius(8)
+                
+                Button {
+                    viewModel.triggerBracketingCapture()
+                } label: {
+                    HStack {
+                        Spacer()
+                        if viewModel.cameraStatus.isBracketingActive {
+                            ProgressView().progressViewStyle(CircularProgressViewStyle(tint: .white))
+                            Text("正在进行包围连拍...")
+                        } else {
+                            Image(systemName: "bolt.horizontal.fill")
+                            Text("开始 AEB 包围曝光连拍")
+                                .fontWeight(.bold)
+                        }
+                        Spacer()
+                    }
+                    .font(.caption)
+                    .padding(.vertical, 9)
+                    .background(Color.purple.opacity(0.85))
+                    .foregroundColor(.white)
+                    .cornerRadius(8)
+                }
+                .disabled(viewModel.cameraStatus.isBracketingActive)
+            }
+            .padding(12)
+            .background(Color(white: 0.12))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.purple.opacity(0.3), lineWidth: 1))
+            .cornerRadius(10)
+            
+            // HDR 模式转盘
+            dialRow("高动态范围 (HDR)", value: viewModel.cameraStatus.currentHDRMode.rawValue, items: HDRModeValue.allCases.map(\.rawValue)) {
+                if let v = HDRModeValue(rawValue: $0) { viewModel.setHDRMode(v) }
             }
             
+            // 白平衡转盘
+            dialRow("白平衡 (White Balance)", value: viewModel.cameraStatus.currentWhiteBalance.rawValue, items: WhiteBalanceValue.allCases.map(\.rawValue)) {
+                if let v = WhiteBalanceValue(rawValue: $0) { viewModel.setWhiteBalance(v) }
+            }
+            
+            // 测光模式转盘
+            dialRow("测光模式 (Metering)", value: viewModel.cameraStatus.currentMeteringMode.rawValue, items: MeteringModeValue.allCases.map(\.rawValue)) {
+                if let v = MeteringModeValue(rawValue: $0) { viewModel.setMeteringMode(v) }
+            }
+        }
+    }
+    
+    // MARK: - 尼康云创色彩配方面板 (12 大师配方)
+    private var recipePanel: some View {
+        VStack(spacing: 12) {
+            // 云创配方网关状态
             HStack {
-                Label("精选大师色彩配方", systemImage: "sparkles")
+                ZStack {
+                    Circle()
+                        .fill(LinearGradient(colors: [.yellow, .orange], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 28, height: 28)
+                    Image(systemName: "icloud.fill")
+                        .font(.system(size: 14))
+                        .foregroundColor(.black)
+                }
+                
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("尼康云创 · 色彩同步网关")
+                            .font(.caption)
+                            .fontWeight(.bold)
+                            .foregroundColor(.white)
+                        
+                        Text("已打通")
+                            .font(.system(size: 8, weight: .bold))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Color.green.opacity(0.2))
+                            .foregroundColor(.green)
+                            .cornerRadius(3)
+                    }
+                    Text("免登录直接一键下发大师云创胶片配方至 Z6 II 机身")
+                        .font(.system(size: 9))
+                        .foregroundColor(.gray)
+                }
+                
+                Spacer()
+                
+                Button {
+                    Task { await cloudAuthService.syncCloudRecipes() }
+                } label: {
+                    HStack(spacing: 3) {
+                        if cloudAuthService.isSyncing {
+                            ProgressView().scaleEffect(0.6)
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath").font(.caption2)
+                        }
+                        Text("刷新").font(.caption2).fontWeight(.bold)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.orange.opacity(0.2))
+                    .foregroundColor(.orange)
+                    .cornerRadius(6)
+                }
+            }
+            .padding(10)
+            .background(Color(white: 0.12))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.3), lineWidth: 1))
+            .cornerRadius(8)
+            
+            HStack {
+                Label("精选 12 款大师级云创胶片色彩", systemImage: "sparkles")
                     .font(.caption)
                     .fontWeight(.bold)
                     .foregroundColor(.orange)
                 Spacer()
-                Text("点击直接同步至相机")
+                Text("点击直接同步机身")
                     .font(.system(size: 10))
                     .foregroundColor(.secondary)
             }
@@ -486,47 +616,55 @@ struct CameraControlView: View {
         }
     }
     
-    // MARK: - 曝光面板
-    private var exposurePanel: some View {
-        VStack(spacing: 8) {
-            dialRow("ISO", value: viewModel.cameraStatus.currentISO.rawValue, items: ISOMode.allCases.map(\.rawValue)) {
-                if let v = ISOMode(rawValue: $0) { viewModel.setISO(v) }
-            }
-            dialRow("光圈", value: viewModel.cameraStatus.currentAperture.rawValue, items: ApertureValue.allCases.map(\.rawValue)) {
-                if let v = ApertureValue(rawValue: $0) { viewModel.setAperture(v) }
-            }
-            dialRow("快门", value: viewModel.cameraStatus.currentShutterSpeed.rawValue, items: ShutterSpeedValue.allCases.map(\.rawValue)) {
-                if let v = ShutterSpeedValue(rawValue: $0) { viewModel.setShutterSpeed(v) }
-            }
-            dialRow("EV", value: viewModel.cameraStatus.currentEV.rawValue, items: ExposureCompensationValue.allCases.map(\.rawValue)) {
-                if let v = ExposureCompensationValue(rawValue: $0) { viewModel.setEV(v) }
-            }
-        }
-    }
-    
-    // MARK: - 预设面板
+    // MARK: - 场景预设面板 (15 大全场景)
     private var presetPanel: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100))], spacing: 10) {
-            ForEach(ExposurePreset.presets) { preset in
-                Button {
-                    viewModel.applyPreset(preset)
-                } label: {
-                    VStack(spacing: 8) {
-                        Image(systemName: preset.icon)
-                            .font(.system(size: 24))
-                            .foregroundColor(.cyan)
-                        Text(preset.name)
-                            .font(.caption)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.white)
-                        Text("\(preset.aperture.rawValue) \(preset.iso.rawValue)")
-                            .font(.system(size: 9, design: .monospaced))
-                            .foregroundColor(.gray)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("全场景专业摄影配置 (15 款)", systemImage: "sparkles.square.filled.on.square")
+                    .font(.caption)
+                    .fontWeight(.bold)
+                    .foregroundColor(.cyan)
+                Spacer()
+                Text("一键全参数自动设定")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+            }
+            
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 105))], spacing: 10) {
+                ForEach(ExposurePreset.presets) { preset in
+                    Button {
+                        viewModel.applyPreset(preset)
+                    } label: {
+                        VStack(spacing: 6) {
+                            HStack {
+                                Text(preset.category)
+                                    .font(.system(size: 8, weight: .bold))
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                                    .background(Color.cyan.opacity(0.2))
+                                    .foregroundColor(.cyan)
+                                    .cornerRadius(3)
+                                Spacer()
+                            }
+                            
+                            Image(systemName: preset.icon)
+                                .font(.system(size: 22))
+                                .foregroundColor(.cyan)
+                            
+                            Text(preset.name)
+                                .font(.caption)
+                                .fontWeight(.bold)
+                                .foregroundColor(.white)
+                            
+                            Text("\(preset.aperture.rawValue)  \(preset.shutterSpeed.rawValue)")
+                                .font(.system(size: 9, design: .monospaced))
+                                .foregroundColor(.gray)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(10)
+                        .background(Color(white: 0.14))
+                        .cornerRadius(10)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Color(white: 0.14))
-                    .cornerRadius(12)
                 }
             }
         }
@@ -570,8 +708,9 @@ struct CameraControlView: View {
                     .foregroundColor(.gray)
                 Spacer()
                 Text(value)
-                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundColor(.cyan)
+                    .lineLimit(1)
             }
             
             ScrollView(.horizontal, showsIndicators: false) {

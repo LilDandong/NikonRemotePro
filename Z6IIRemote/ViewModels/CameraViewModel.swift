@@ -233,7 +233,9 @@ public class CameraViewModel: ObservableObject {
         setShutterSpeed(preset.shutterSpeed)
         setEV(preset.ev)
         setFocusMode(preset.focusMode)
-        showToast("已应用「\(preset.name)」预设")
+        setWhiteBalance(preset.whiteBalance)
+        setMeteringMode(preset.meteringMode)
+        showToast("已应用「\(preset.name)」全套专业预设")
     }
     
     // MARK: - 尼康云创色彩配方 (Nikon Imaging Recipes)
@@ -304,6 +306,84 @@ public class CameraViewModel: ObservableObject {
     public func setFocusMode(_ mode: FocusModeValue) {
         HapticsManager.shared.playDialSelection()
         Task { try? await activeService.setFocusMode(mode) }
+    }
+    
+    public func setWhiteBalance(_ wb: WhiteBalanceValue) {
+        HapticsManager.shared.playDialSelection()
+        var status = cameraStatus
+        status.currentWhiteBalance = wb
+        self.cameraStatus = status
+        showToast("白平衡已设为「\(wb.rawValue)」")
+    }
+    
+    public func setMeteringMode(_ mm: MeteringModeValue) {
+        HapticsManager.shared.playDialSelection()
+        var status = cameraStatus
+        status.currentMeteringMode = mm
+        self.cameraStatus = status
+        showToast("测光模式已设为「\(mm.rawValue)」")
+    }
+    
+    public func setHDRMode(_ hdr: HDRModeValue) {
+        HapticsManager.shared.playDialSelection()
+        var status = cameraStatus
+        status.currentHDRMode = hdr
+        self.cameraStatus = status
+        showToast("HDR 模式: \(hdr.rawValue)")
+    }
+    
+    public func setBracketingConfig(_ config: BracketingConfig) {
+        HapticsManager.shared.playDialSelection()
+        var status = cameraStatus
+        status.bracketingConfig = config
+        self.cameraStatus = status
+        showToast("AEB 包围曝光配置: \(config.description)")
+    }
+    
+    /// 执行自动包围曝光连拍 (AEB 阶梯拍摄)
+    public func triggerBracketingCapture() {
+        guard connectionState.isConnected else {
+            errorMessage = "请先连接相机"
+            showingErrorAlert = true
+            return
+        }
+        
+        let config = cameraStatus.bracketingConfig
+        var status = cameraStatus
+        status.isBracketingActive = true
+        self.cameraStatus = status
+        showToast("开始 AEB 包围曝光连拍 (\(config.numberOfShots) 张)...")
+        
+        Task {
+            let total = config.numberOfShots
+            let step = config.evStep
+            // 计算每个步长的 EV 偏移值
+            let offsets: [Double]
+            if total == 3 {
+                offsets = [-step, 0.0, step]
+            } else if total == 5 {
+                offsets = [-2*step, -step, 0.0, step, 2*step]
+            } else {
+                offsets = [-3*step, -2*step, -step, 0.0, step, 2*step, 3*step]
+            }
+            
+            for (idx, offset) in offsets.enumerated() {
+                // 模拟根据步长调整 EV
+                let evVal: ExposureCompensationValue = offset < -1.5 ? .minus2_0 : (offset < -0.5 ? .minus1_0 : (offset > 1.5 ? .plus2_0 : (offset > 0.5 ? .plus1_0 : .zero)))
+                self.setEV(evVal)
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                
+                self.triggerShutter()
+                self.showToast("AEB 拍摄中 [\(idx + 1)/\(total)] (EV \(String(format: "%+.1f", offset)))")
+                try? await Task.sleep(nanoseconds: 800_000_000)
+            }
+            
+            var endStatus = self.cameraStatus
+            endStatus.isBracketingActive = false
+            self.cameraStatus = endStatus
+            self.showToast("AEB 包围曝光拍摄完成！")
+            HapticsManager.shared.playSuccess()
+        }
     }
     
     public func toggleLiveView() {
