@@ -33,6 +33,33 @@ struct SettingsView: View {
                     }
                 }
                 
+                Section("尼康云创 (Nikon Imaging Cloud)") {
+                    if NikonCloudAuthService.shared.isConnectedNikonCloud {
+                        HStack {
+                            Label("Nikon ID 账号", systemImage: "person.crop.circle.fill")
+                            Spacer()
+                            Text(NikonCloudAuthService.shared.userNikonID ?? "")
+                                .foregroundColor(.secondary)
+                        }
+                        
+                        Button {
+                            NikonCloudAuthService.shared.disconnectNikonCloud()
+                        } label: {
+                            Label("退出尼康云创登录", systemImage: "rectangle.portrait.and.arrow.right")
+                                .foregroundColor(.red)
+                        }
+                    } else {
+                        Button {
+                            Task {
+                                try? await NikonCloudAuthService.shared.connectNikonCloud()
+                            }
+                        } label: {
+                            Label("登录与绑定 Nikon ID", systemImage: "icloud.and.arrow.up")
+                                .foregroundColor(.orange)
+                        }
+                    }
+                }
+                
                 Section("网络") {
                     HStack {
                         Label("连接状态", systemImage: "wifi")

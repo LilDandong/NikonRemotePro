@@ -32,6 +32,7 @@
 		B1000025 /* PhotoLibraryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000025 /* PhotoLibraryManager.swift */; };
 		B1000026 /* PTPHeartbeatManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000026 /* PTPHeartbeatManager.swift */; };
 		B1000027 /* NikonImagingRecipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000027 /* NikonImagingRecipe.swift */; };
+		B1000028 /* NikonCloudAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000028 /* NikonCloudAuthService.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -62,6 +63,7 @@
 		F1000025 /* PhotoLibraryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLibraryManager.swift; sourceTree = "<group>"; };
 		F1000026 /* PTPHeartbeatManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTPHeartbeatManager.swift; sourceTree = "<group>"; };
 		F1000027 /* NikonImagingRecipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonImagingRecipe.swift; sourceTree = "<group>"; };
+		F1000028 /* NikonCloudAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonCloudAuthService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -118,6 +120,7 @@
 				F1000016 /* HotspotManager.swift */,
 				F1000018 /* HapticsManager.swift */,
 				F1000025 /* PhotoLibraryManager.swift */,
+				F1000028 /* NikonCloudAuthService.swift */,
 				A10000000000000000000020 /* PTPIP */,
 			);
 			path = Core;
@@ -266,6 +269,7 @@
 				B1000025 /* PhotoLibraryManager.swift in Sources */,
 				B1000026 /* PTPHeartbeatManager.swift in Sources */,
 				B1000027 /* NikonImagingRecipe.swift in Sources */,
+				B1000028 /* NikonCloudAuthService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

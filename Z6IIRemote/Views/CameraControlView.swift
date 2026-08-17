@@ -339,11 +339,98 @@ struct CameraControlView: View {
         .background(Color(white: 0.08))
     }
     
+    @ObservedObject private var cloudAuthService = NikonCloudAuthService.shared
+    
     // MARK: - 尼康云创色彩配方面板
     private var recipePanel: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
+            // 尼康云创官方连接与同步卡片
+            VStack(spacing: 8) {
+                if cloudAuthService.isConnectedNikonCloud {
+                    HStack {
+                        Image(systemName: "checkmark.seal.fill")
+                            .foregroundColor(.orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("已连接尼康云创 (Nikon ID)")
+                                .font(.caption)
+                                .fontWeight(.bold)
+                                .foregroundColor(.white)
+                            Text(cloudAuthService.userNikonID ?? "")
+                                .font(.system(size: 10))
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Button {
+                            Task { await cloudAuthService.syncCloudRecipes() }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if cloudAuthService.isSyncing {
+                                    ProgressView()
+                                        .scaleEffect(0.7)
+                                } else {
+                                    Image(systemName: "arrow.triangle.2.circlepath")
+                                        .font(.caption2)
+                                }
+                                Text("同步")
+                                    .font(.caption2)
+                                    .fontWeight(.bold)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.orange.opacity(0.2))
+                            .foregroundColor(.orange)
+                            .cornerRadius(6)
+                        }
+                    }
+                    .padding(10)
+                    .background(Color.orange.opacity(0.08))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.3), lineWidth: 1))
+                    .cornerRadius(8)
+                } else {
+                    Button {
+                        Task {
+                            do {
+                                _ = try await cloudAuthService.connectNikonCloud()
+                            } catch {
+                                viewModel.errorMessage = error.localizedDescription
+                                viewModel.showingErrorAlert = true
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            ZStack {
+                                Circle()
+                                    .fill(LinearGradient(colors: [.yellow, .orange], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    .frame(width: 32, height: 32)
+                                Image(systemName: "icloud.fill")
+                                    .font(.system(size: 16))
+                                    .foregroundColor(.black)
+                            }
+                            
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("连接尼康云创 (Nikon Imaging Cloud)")
+                                    .font(.caption)
+                                    .fontWeight(.bold)
+                                    .foregroundColor(.white)
+                                Text("登录 Nikon ID 实时拉取您的云端专属配方")
+                                    .font(.system(size: 9))
+                                    .foregroundColor(.gray)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                                .foregroundColor(.gray)
+                        }
+                        .padding(10)
+                        .background(Color(white: 0.14))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.yellow.opacity(0.3), lineWidth: 1))
+                        .cornerRadius(8)
+                    }
+                }
+            }
+            
             HStack {
-                Label("尼康云创 · 影像配方库", systemImage: "sparkles")
+                Label("精选大师色彩配方", systemImage: "sparkles")
                     .font(.caption)
                     .fontWeight(.bold)
                     .foregroundColor(.orange)
