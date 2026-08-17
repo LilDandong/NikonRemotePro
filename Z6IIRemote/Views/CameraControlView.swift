@@ -5,6 +5,7 @@ struct CameraControlView: View {
     
     @State private var selectedTab: ControlTab = .exposure
     @State private var showHistogram: Bool = true
+    @State private var showLevelHorizon: Bool = true
     @State private var showIntervalometer: Bool = false
     @State private var showCameraModelPicker: Bool = false
     @State private var showCustomInputSheet: Bool = false
@@ -200,7 +201,24 @@ struct CameraControlView: View {
                         }
                         .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
                         
-                        // 3. 动态对焦点 (点按平移动画)
+                        // 3. 电子水平仪 (Virtual Horizon)
+                        if showLevelHorizon {
+                            HStack(spacing: 8) {
+                                Rectangle()
+                                    .fill(Color.green)
+                                    .frame(width: 40, height: 2)
+                                Circle()
+                                    .stroke(Color.green, lineWidth: 1.5)
+                                    .frame(width: 14, height: 14)
+                                Rectangle()
+                                    .fill(Color.green)
+                                    .frame(width: 40, height: 2)
+                            }
+                            .shadow(color: .black, radius: 2)
+                            .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                        }
+                        
+                        // 4. 动态对焦点 (点按平移动画)
                         RoundedRectangle(cornerRadius: 2)
                             .stroke(viewModel.isFocusing ? Color.yellow : Color.green, lineWidth: 1.5)
                             .frame(width: 44, height: 44)
@@ -319,6 +337,13 @@ struct CameraControlView: View {
                 } label: {
                     Image(systemName: "chart.bar.fill")
                         .foregroundColor(showHistogram ? .cyan : .gray.opacity(0.5))
+                }
+                
+                Button {
+                    showLevelHorizon.toggle()
+                } label: {
+                    Image(systemName: "gyroscope")
+                        .foregroundColor(showLevelHorizon ? .green : .gray.opacity(0.5))
                 }
                 
                 Button {

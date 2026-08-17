@@ -26,6 +26,7 @@ struct GalleryView: View {
     @State private var itemToDelete: CameraMediaItem? = nil
     @State private var isEditMode: Bool = false
     @State private var selectedItems: Set<UUID> = []
+    @State private var zoomingItem: CameraMediaItem? = nil
     
     private let columns = [GridItem(.adaptive(minimum: 105, maximum: 150))]
     
@@ -67,6 +68,9 @@ struct GalleryView: View {
             }
             .sheet(item: $selectedItem) { item in
                 photoDetailSheet(item)
+            }
+            .fullScreenCover(item: $zoomingItem) { item in
+                PhotoZoomViewer(item: item)
             }
             .alert("确认删除", isPresented: $showingDeleteConfirm, presenting: itemToDelete) { item in
                 Button("删除", role: .destructive) {
@@ -165,14 +169,30 @@ struct GalleryView: View {
     private func photoDetailSheet(_ item: CameraMediaItem) -> some View {
         NavigationView {
             VStack(spacing: 0) {
-                // 照片预览区域
-                ZStack {
-                    Color.black
-                    Image(systemName: item.fileType.contains("RAW") ? "camera.aperture" : "photo.fill")
-                        .font(.system(size: 72))
-                        .foregroundColor(.white.opacity(0.3))
+                // 照片预览区域 (支持点击全屏放大验焦)
+                Button {
+                    zoomingItem = item
+                } label: {
+                    ZStack(alignment: .bottomTrailing) {
+                        Color.black
+                        Image(systemName: item.fileType.contains("RAW") ? "camera.aperture" : "photo.fill")
+                            .font(.system(size: 72))
+                            .foregroundColor(.white.opacity(0.3))
+                        
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            Text("轻按全屏放大验焦")
+                        }
+                        .font(.system(size: 11, weight: .bold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(.ultraThinMaterial)
+                        .cornerRadius(12)
+                        .padding(12)
+                        .foregroundColor(.cyan)
+                    }
+                    .frame(height: 280)
                 }
-                .frame(height: 280)
                 
                 List {
                     Section("拍摄参数") {

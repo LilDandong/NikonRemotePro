@@ -34,6 +34,7 @@
 		B1000027 /* NikonImagingRecipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000027 /* NikonImagingRecipe.swift */; };
 		B1000028 /* NikonCloudAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000028 /* NikonCloudAuthService.swift */; };
 		B1000029 /* CustomParameterInputSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000029 /* CustomParameterInputSheet.swift */; };
+		B1000030 /* PhotoZoomViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000030 /* PhotoZoomViewer.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -66,6 +67,7 @@
 		F1000027 /* NikonImagingRecipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonImagingRecipe.swift; sourceTree = "<group>"; };
 		F1000028 /* NikonCloudAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonCloudAuthService.swift; sourceTree = "<group>"; };
 		F1000029 /* CustomParameterInputSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomParameterInputSheet.swift; sourceTree = "<group>"; };
+		F1000030 /* PhotoZoomViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoZoomViewer.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -175,6 +177,7 @@
 				F1000019 /* HistogramView.swift */,
 				F1000020 /* IntervalometerSheet.swift */,
 				F1000029 /* CustomParameterInputSheet.swift */,
+				F1000030 /* PhotoZoomViewer.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -274,6 +277,7 @@
 				B1000027 /* NikonImagingRecipe.swift in Sources */,
 				B1000028 /* NikonCloudAuthService.swift in Sources */,
 				B1000029 /* CustomParameterInputSheet.swift in Sources */,
+				B1000030 /* PhotoZoomViewer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
