@@ -2,9 +2,36 @@ import Foundation
 import Network
 import Combine
 
-/// 基于 Network.framework 的高性能、线程安全 PTP/IP 网络会话 (PTPIPSession)
-/// 严格遵循 PTP/IP (ISO 15740) 串行事务协议：每一条命令均完整发送请求并读取消费 OperationResponse，
-/// 消除 TCP 缓冲区错位导致的协议断连。
+/// 异步串行互斥锁，确保同一 TCP socket 上的 PTP 事务严格单任务串行执行，避免数据分包竞争
+private actor AsyncSerialLock {
+    private var isLocked: Bool = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    
+    func lock() async {
+        if !isLocked {
+            isLocked = true
+            return
+        }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
+    }
+    
+    func unlock() {
+        if !waiters.isEmpty {
+            let next = waiters.removeFirst()
+            next.resume()
+        } else {
+            isLocked = false
+        }
+    }
+}
+
+/// 基于 Network.framework 的双通道高性能、线程安全 PTP/IP 网络会话 (PTPIPSession)
+/// 严格遵循 PTP/IP (ISO 15740 & Nikon Vendor) 规范：
+/// 1. 完整实现 Command 通道 + Event 通道双向握手 (InitCommandRequest -> InitCommandAck -> InitEventRequest -> InitEventAck)；
+/// 2. 彻底解决未握手 Event 通道导致相机发送 TCP RST 重置断连的问题；
+/// 3. 使用精确字节流累加读取与 AsyncSerialLock 保证串行对齐。
 @MainActor
 public class PTPIPSession: ObservableObject {
     @Published public private(set) var isConnected: Bool = false
@@ -16,9 +43,10 @@ public class PTPIPSession: ObservableObject {
     private var transactionID: UInt32 = 1
     
     private let sessionQueue = DispatchQueue(label: "com.yaobig.dayao.z6iiremote.ptpip", qos: .userInitiated)
+    private let transactionLock = AsyncSerialLock()
     
-    // 事务互斥锁，确保在同一个 TCP 通道上请求-应答严格串行
-    private var isBusyInTransaction: Bool = false
+    private var hostEndpoint: NWEndpoint.Host?
+    private var portEndpoint: NWEndpoint.Port?
     
     public init() {}
     
@@ -33,13 +61,15 @@ public class PTPIPSession: ObservableObject {
     public func connect(host: String, port: Int = 15740) async throws {
         guard !isConnected else { return }
         
-        let hostEndpoint = NWEndpoint.Host(host)
-        guard let portEndpoint = NWEndpoint.Port(rawValue: UInt16(port)) else {
+        let hEndpoint = NWEndpoint.Host(host)
+        guard let pEndpoint = NWEndpoint.Port(rawValue: UInt16(port)) else {
             throw CameraError.connectionFailed("无效的端口号 \(port)")
         }
+        self.hostEndpoint = hEndpoint
+        self.portEndpoint = pEndpoint
         
         // 1. 初始化 Command 物理连接
-        let connection = NWConnection(host: hostEndpoint, port: portEndpoint, using: .tcp)
+        let connection = NWConnection(host: hEndpoint, port: pEndpoint, using: .tcp)
         self.commandConnection = connection
         
         return try await withCheckedThrowingContinuation { continuation in
@@ -52,8 +82,8 @@ public class PTPIPSession: ObservableObject {
                     case .ready:
                         if !continuationResponded {
                             continuationResponded = true
-                            // 2. 连接准备就绪，发送 InitCommandRequest 握手
-                            self.sendInitHandshake(continuation: continuation)
+                            // 2. Command 连接准备就绪，发送 InitCommandRequest 握手
+                            self.sendInitCommandHandshake(continuation: continuation)
                         }
                     case .failed(let error):
                         if !continuationResponded {
@@ -81,50 +111,136 @@ public class PTPIPSession: ObservableObject {
         eventConnection = nil
         isConnected = false
         transactionID = 1
-        isBusyInTransaction = false
     }
     
-    // MARK: - 握手与 Data 读写
+    // MARK: - 双通道握手流程 (Command Channel + Event Channel)
     
-    private func sendInitHandshake(continuation: CheckedContinuation<Void, Error>) {
+    /// 第一步：Command 通道握手
+    private func sendInitCommandHandshake(continuation: CheckedContinuation<Void, Error>) {
         let packet = PTPPacket.makeInitCommandRequest(clientName: "Z6IIRemote")
         let data = packet.serialize()
         
         commandConnection?.send(content: data, completion: .contentProcessed({ [weak self] error in
             if let error = error {
-                continuation.resume(throwing: CameraError.connectionFailed("发送握手失败: \(error)"))
+                continuation.resume(throwing: CameraError.connectionFailed("发送 Command 握手失败: \(error)"))
                 return
             }
             // 接收 InitCommandAck 响应
-            self?.receiveSinglePacket { ackPacket, recvError in
+            self?.receiveSinglePacket(from: self?.commandConnection) { ackPacket, recvError in
                 Task { @MainActor in
                     guard let self = self else { return }
                     if let recvError = recvError {
-                        continuation.resume(throwing: CameraError.connectionFailed("接收握手响应失败: \(recvError)"))
+                        continuation.resume(throwing: CameraError.connectionFailed("接收 Command 握手响应失败: \(recvError)"))
                         return
                     }
-                    if let ackPacket = ackPacket, ackPacket.type == .initCommandAck {
-                        // 解析 Connection Number (Byte 8~11)
-                        if ackPacket.payload.count >= 4 {
-                            let connNum = ackPacket.payload.withUnsafeBytes { ptr in
-                                ptr.load(fromByteOffset: 0, as: UInt32.self).littleEndian
-                            }
-                            self.connectionNumber = connNum
-                        }
-                        self.isConnected = true
-                        continuation.resume()
-                    } else {
-                        continuation.resume(throwing: CameraError.connectionFailed("拒绝 PTP/IP 握手响应"))
+                    guard let ackPacket = ackPacket, ackPacket.type == .initCommandAck else {
+                        continuation.resume(throwing: CameraError.connectionFailed("拒绝 PTP/IP Command 握手响应"))
+                        return
                     }
+                    
+                    // 解析 Connection Number (Byte 0~3 of payload)
+                    var connNum: UInt32 = 0
+                    if ackPacket.payload.count >= 4 {
+                        connNum = ackPacket.payload.withUnsafeBytes { ptr in
+                            ptr.load(fromByteOffset: 0, as: UInt32.self).littleEndian
+                        }
+                        self.connectionNumber = connNum
+                    }
+                    
+                    // 第二步：立刻建立 Event 通道连接握手 (必须完成，否则相机会下发 TCP RST)
+                    self.sendInitEventHandshake(connectionNumber: connNum, continuation: continuation)
                 }
             }
         }))
     }
     
-    // MARK: - 严格串行 PTP 事务方法 (带完整的 Response 消费)
+    /// 第二步：Event 通道握手与保活
+    private func sendInitEventHandshake(connectionNumber: UInt32, continuation: CheckedContinuation<Void, Error>) {
+        guard let host = hostEndpoint, let port = portEndpoint else {
+            continuation.resume(throwing: CameraError.connectionFailed("缺少端点信息"))
+            return
+        }
+        
+        let eConn = NWConnection(host: host, port: port, using: .tcp)
+        self.eventConnection = eConn
+        
+        var eventResponded = false
+        
+        eConn.stateUpdateHandler = { [weak self] state in
+            Task { @MainActor in
+                guard let self = self else { return }
+                switch state {
+                case .ready:
+                    if !eventResponded {
+                        eventResponded = true
+                        // Event 连接就绪，发送 InitEventRequest 报文
+                        let eventPacket = PTPPacket.makeInitEventRequest(connectionNumber: connectionNumber)
+                        let eventData = eventPacket.serialize()
+                        
+                        eConn.send(content: eventData, completion: .contentProcessed({ error in
+                            if let error = error {
+                                continuation.resume(throwing: CameraError.connectionFailed("发送 Event 握手失败: \(error)"))
+                                return
+                            }
+                            
+                            // 接收 InitEventAck (Type 4)
+                            self.receiveSinglePacket(from: eConn) { ackPacket, recvError in
+                                Task { @MainActor in
+                                    if let recvError = recvError {
+                                        continuation.resume(throwing: CameraError.connectionFailed("接收 Event 握手失败: \(recvError)"))
+                                        return
+                                    }
+                                    guard let ackPacket = ackPacket, ackPacket.type == .initEventAck else {
+                                        continuation.resume(throwing: CameraError.connectionFailed("拒绝 Event 通道握手"))
+                                        return
+                                    }
+                                    
+                                    // 双通道握手全部圆满完成！
+                                    self.isConnected = true
+                                    self.startEventChannelListening()
+                                    continuation.resume()
+                                }
+                            }
+                        }))
+                    }
+                case .failed(let error):
+                    if !eventResponded {
+                        eventResponded = true
+                        continuation.resume(throwing: CameraError.connectionFailed("Event 通道连接失败: \(error)"))
+                    }
+                default:
+                    break
+                }
+            }
+        }
+        
+        eConn.start(queue: self.sessionQueue)
+    }
+    
+    /// 持续在 Event 通道上监听相机的异步事件 (如属性变化、拍摄完成)，防止 Event 通道断开
+    private func startEventChannelListening() {
+        guard let eConn = eventConnection else { return }
+        
+        func listenNext() {
+            guard self.isConnected, self.eventConnection != nil else { return }
+            self.receiveSinglePacket(from: eConn) { [weak self] eventPacket, error in
+                guard let self = self, self.isConnected else { return }
+                if error == nil {
+                    listenNext()
+                }
+            }
+        }
+        
+        listenNext()
+    }
+    
+    // MARK: - 严格串行 PTP 事务方法 (带锁保护)
     
     /// 发送基础 Operation 命令并等待消费相机的 OperationResponse
     public func sendOperation(opCode: PTPOpCode, params: [UInt32] = []) async throws {
+        await transactionLock.lock()
+        defer { Task { await transactionLock.unlock() } }
+        
         guard isConnected, let connection = commandConnection else {
             throw CameraError.connectionFailed("TCP 连接未就绪")
         }
@@ -139,8 +255,8 @@ public class PTPIPSession: ObservableObject {
                     continuation.resume(throwing: CameraError.connectionFailed("命令发送失败: \(error)"))
                     return
                 }
-                // 必须读取并消费相机回传的 OperationResponse (Type 7)，防止残留数据破坏数据流
-                self?.receiveSinglePacket { _, recvError in
+                // 读取消费 OperationResponse (Type 7)
+                self?.receiveSinglePacket(from: self?.commandConnection) { _, recvError in
                     if let recvError = recvError {
                         continuation.resume(throwing: recvError)
                     } else {
@@ -153,6 +269,9 @@ public class PTPIPSession: ObservableObject {
     
     /// 发送属性变更报文并等待消费 OperationResponse
     public func sendSetProperty(propCode: PTPDevPropCode, valueData: Data) async throws {
+        await transactionLock.lock()
+        defer { Task { await transactionLock.unlock() } }
+        
         guard isConnected, let connection = commandConnection else {
             throw CameraError.connectionFailed("TCP 连接未就绪")
         }
@@ -167,8 +286,7 @@ public class PTPIPSession: ObservableObject {
                     continuation.resume(throwing: CameraError.connectionFailed("属性参数修改失败: \(error)"))
                     return
                 }
-                // 读取消费 OperationResponse
-                self?.receiveSinglePacket { _, recvError in
+                self?.receiveSinglePacket(from: self?.commandConnection) { _, recvError in
                     if let recvError = recvError {
                         continuation.resume(throwing: recvError)
                     } else {
@@ -181,6 +299,9 @@ public class PTPIPSession: ObservableObject {
     
     /// 获取设备属性描述 (GetDevicePropDesc - 完整读取 DataPacket 与 OperationResponse)
     public func requestDevicePropDesc(propCode: PTPDevPropCode) async throws -> Data? {
+        await transactionLock.lock()
+        defer { Task { await transactionLock.unlock() } }
+        
         guard isConnected, let connection = commandConnection else { return nil }
         
         let tID = nextTransactionID()
@@ -194,7 +315,7 @@ public class PTPIPSession: ObservableObject {
                     return
                 }
                 // 1. 读取 DataPacket
-                self?.receiveSinglePacket { dataPacket, recvError in
+                self?.receiveSinglePacket(from: self?.commandConnection) { dataPacket, recvError in
                     if let recvError = recvError {
                         continuation.resume(throwing: recvError)
                         return
@@ -202,7 +323,7 @@ public class PTPIPSession: ObservableObject {
                     let payload = dataPacket?.payload
                     
                     // 2. 读取最后的 OperationResponse (Type 7) 确保对齐
-                    self?.receiveSinglePacket { _, _ in
+                    self?.receiveSinglePacket(from: self?.commandConnection) { _, _ in
                         continuation.resume(returning: payload)
                     }
                 }
@@ -212,6 +333,9 @@ public class PTPIPSession: ObservableObject {
     
     /// 获取当前属性数值 (GetDevicePropValue - 完整读取 DataPacket 与 OperationResponse)
     public func requestDevicePropValue(propCode: PTPDevPropCode) async throws -> Data? {
+        await transactionLock.lock()
+        defer { Task { await transactionLock.unlock() } }
+        
         guard isConnected, let connection = commandConnection else { return nil }
         
         let tID = nextTransactionID()
@@ -225,7 +349,7 @@ public class PTPIPSession: ObservableObject {
                     return
                 }
                 // 1. 读取 DataPacket
-                self?.receiveSinglePacket { dataPacket, recvError in
+                self?.receiveSinglePacket(from: self?.commandConnection) { dataPacket, recvError in
                     if let recvError = recvError {
                         continuation.resume(throwing: recvError)
                         return
@@ -233,7 +357,7 @@ public class PTPIPSession: ObservableObject {
                     let payload = dataPacket?.payload
                     
                     // 2. 读取最后的 OperationResponse (Type 7)
-                    self?.receiveSinglePacket { _, _ in
+                    self?.receiveSinglePacket(from: self?.commandConnection) { _, _ in
                         continuation.resume(returning: payload)
                     }
                 }
@@ -243,6 +367,9 @@ public class PTPIPSession: ObservableObject {
     
     /// 拉取一帧尼康 LiveView 数据并消费关联响应
     public func requestLiveViewData() async throws -> Data? {
+        await transactionLock.lock()
+        defer { Task { await transactionLock.unlock() } }
+        
         guard isConnected, let connection = commandConnection else { return nil }
         
         let tID = nextTransactionID()
@@ -256,16 +383,16 @@ public class PTPIPSession: ObservableObject {
                     return
                 }
                 // 1. 读取 LiveView 数据帧
-                self?.receiveSinglePacket { recvPacket, recvError in
+                self?.receiveSinglePacket(from: self?.commandConnection) { recvPacket, recvError in
                     if let recvError = recvError {
                         continuation.resume(throwing: recvError)
                         return
                     }
                     let frameData = recvPacket?.payload
                     
-                    // 如果收到的是 Data 包 (Type 9/10/12)，需要继续消耗随后的 OperationResponse (Type 7)
+                    // 如果收到的是 Data 包 (Type 9/10/12)，继续消耗随后的 OperationResponse (Type 7)
                     if let pType = recvPacket?.type, pType != .operationResponse {
-                        self?.receiveSinglePacket { _, _ in
+                        self?.receiveSinglePacket(from: self?.commandConnection) { _, _ in
                             continuation.resume(returning: frameData)
                         }
                     } else {
@@ -284,28 +411,28 @@ public class PTPIPSession: ObservableObject {
         try await sendOperation(opCode: .nikonEndLiveView, params: [normX, normY])
     }
     
-    // MARK: - 底层 Packet 接收与长度解析
+    // MARK: - 底层 Packet 精确累加接收 (完全免疫 TCP 分片)
     
-    /// 接收一个完整 PTP/IP 报文帧
-    private func receiveSinglePacket(completion: @escaping (PTPPacket?, Error?) -> Void) {
-        guard let connection = commandConnection else {
+    /// 从指定连接接收一个完整 PTP/IP 报文帧 (头部与体部均精确累加)
+    private func receiveSinglePacket(from connection: NWConnection?, completion: @escaping (PTPPacket?, Error?) -> Void) {
+        guard let connection = connection else {
             completion(nil, CameraError.connectionFailed("连接为空"))
             return
         }
         
-        // 1. 先读取 8 字节的 PTP/IP Header (Length 4B + Type 4B)
-        connection.receive(minimumIncompleteLength: 8, maximumLength: 8) { [weak self] data, _, _, error in
-            if let error = error {
-                completion(nil, error)
+        // 1. 先精确读取整整 8 字节的 PTP/IP Header (Length 4B + Type 4B)，支持网络分片累加
+        receiveExactBytes(from: connection, length: 8) { [weak self] headerData, headerError in
+            if let headerError = headerError {
+                completion(nil, headerError)
                 return
             }
-            guard let data = data, data.count == 8 else {
+            guard let headerData = headerData, headerData.count == 8 else {
                 completion(nil, CameraError.connectionFailed("报文头读取不完整"))
                 return
             }
             
-            let totalLength = data.withUnsafeBytes { $0.load(fromByteOffset: 0, as: UInt32.self).littleEndian }
-            let typeRaw = data.withUnsafeBytes { $0.load(fromByteOffset: 4, as: UInt32.self).littleEndian }
+            let totalLength = headerData.withUnsafeBytes { $0.load(fromByteOffset: 0, as: UInt32.self).littleEndian }
+            let typeRaw = headerData.withUnsafeBytes { $0.load(fromByteOffset: 4, as: UInt32.self).littleEndian }
             
             guard let packetType = PTPIPType(rawValue: typeRaw) else {
                 completion(nil, CameraError.connectionFailed("未知报文类型 \(typeRaw)"))
@@ -319,8 +446,8 @@ public class PTPIPSession: ObservableObject {
                 return
             }
             
-            // 2. 完整读取 Payload 数据体 (分片组装)
-            self?.receiveExactBytes(length: payloadLength) { payloadData, payloadError in
+            // 2. 精确读取完整 Payload 数据体 (分片自动累加组装)
+            self?.receiveExactBytes(from: connection, length: payloadLength) { payloadData, payloadError in
                 if let payloadError = payloadError {
                     completion(nil, payloadError)
                     return
@@ -331,16 +458,16 @@ public class PTPIPSession: ObservableObject {
         }
     }
     
-    /// 精确读取指定字节数的 Payload 数据 (支持 TCP 分片拼装)
-    private func receiveExactBytes(length: Int, completion: @escaping (Data?, Error?) -> Void) {
-        guard let connection = commandConnection else {
+    /// 从指定连接精确读取指定字节数的 Data (支持 TCP 分片多次回调累加，直到凑齐 target length)
+    private func receiveExactBytes(from connection: NWConnection?, length: Int, completion: @escaping (Data?, Error?) -> Void) {
+        guard let connection = connection else {
             completion(nil, CameraError.connectionFailed("连接已断开"))
             return
         }
         
         var accumulated = Data()
         
-        func readNext() {
+        func readChunk() {
             let remaining = length - accumulated.count
             guard remaining > 0 else {
                 completion(accumulated, nil)
@@ -353,18 +480,18 @@ public class PTPIPSession: ObservableObject {
                     return
                 }
                 guard let data = data, !data.isEmpty else {
-                    completion(nil, CameraError.connectionFailed("TCP 流提前关闭"))
+                    completion(nil, CameraError.connectionFailed("TCP 流已关闭"))
                     return
                 }
                 accumulated.append(data)
                 if accumulated.count >= length {
                     completion(accumulated, nil)
                 } else {
-                    readNext()
+                    readChunk()
                 }
             }
         }
         
-        readNext()
+        readChunk()
     }
 }
