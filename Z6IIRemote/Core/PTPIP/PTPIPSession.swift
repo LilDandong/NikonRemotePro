@@ -29,9 +29,9 @@ private actor AsyncSerialLock {
 
 /// 基于 Network.framework 的双通道高性能、线程安全 PTP/IP 网络会话 (PTPIPSession)
 /// 严格遵循 PTP/IP (ISO 15740 & Nikon Vendor) 规范：
-/// 1. 完整实现 Command 通道 + Event 通道双向握手 (InitCommandRequest -> InitCommandAck -> InitEventRequest -> InitEventAck)；
-/// 2. 彻底解决未握手 Event 通道导致相机发送 TCP RST 重置断连的问题；
-/// 3. 使用精确字节流累加读取与 AsyncSerialLock 保证串行对齐。
+/// 1. 完整实现 Command 通道 + Event 通道双向握手；
+/// 2. 完整实现 Data Phase 事务收集器 (StartData -> Data -> EndData -> OperationResponse)，精准提取几十 KB 级的完整 LiveView JPEG 与属性描述；
+/// 3. 使用 AsyncSerialLock 保证串行无冲突。
 @MainActor
 public class PTPIPSession: ObservableObject {
     @Published public private(set) var isConnected: Bool = false
@@ -195,7 +195,7 @@ public class PTPIPSession: ObservableObject {
                                         return
                                     }
                                     
-                                    // 双通道握手全部圆满完成！
+                                    // 双通道握手全部完成
                                     self.isConnected = true
                                     self.startEventChannelListening()
                                     continuation.resume()
@@ -217,7 +217,7 @@ public class PTPIPSession: ObservableObject {
         eConn.start(queue: self.sessionQueue)
     }
     
-    /// 持续在 Event 通道上监听相机的异步事件 (如属性变化、拍摄完成)，防止 Event 通道断开
+    /// 持续在 Event 通道上监听相机的异步事件
     private func startEventChannelListening() {
         guard let eConn = eventConnection else { return }
         
@@ -297,7 +297,7 @@ public class PTPIPSession: ObservableObject {
         }
     }
     
-    /// 获取设备属性描述 (GetDevicePropDesc - 完整读取 DataPacket 与 OperationResponse)
+    /// 获取设备属性描述 (GetDevicePropDesc - 完整读取 Data Phase 与 OperationResponse)
     public func requestDevicePropDesc(propCode: PTPDevPropCode) async throws -> Data? {
         await transactionLock.lock()
         defer { Task { await transactionLock.unlock() } }
@@ -314,24 +314,19 @@ public class PTPIPSession: ObservableObject {
                     continuation.resume(throwing: error)
                     return
                 }
-                // 1. 读取 DataPacket
-                self?.receiveSinglePacket(from: self?.commandConnection) { dataPacket, recvError in
-                    if let recvError = recvError {
-                        continuation.resume(throwing: recvError)
-                        return
-                    }
-                    let payload = dataPacket?.payload
-                    
-                    // 2. 读取最后的 OperationResponse (Type 7) 确保对齐
-                    self?.receiveSinglePacket(from: self?.commandConnection) { _, _ in
-                        continuation.resume(returning: payload)
+                // 使用通用的 Data Phase 完整事务收集器
+                self?.receiveFullDataTransaction(from: self?.commandConnection) { payloadData, txError in
+                    if let txError = txError {
+                        continuation.resume(throwing: txError)
+                    } else {
+                        continuation.resume(returning: payloadData)
                     }
                 }
             }))
         }
     }
     
-    /// 获取当前属性数值 (GetDevicePropValue - 完整读取 DataPacket 与 OperationResponse)
+    /// 获取当前属性数值 (GetDevicePropValue - 完整读取 Data Phase 与 OperationResponse)
     public func requestDevicePropValue(propCode: PTPDevPropCode) async throws -> Data? {
         await transactionLock.lock()
         defer { Task { await transactionLock.unlock() } }
@@ -348,17 +343,11 @@ public class PTPIPSession: ObservableObject {
                     continuation.resume(throwing: error)
                     return
                 }
-                // 1. 读取 DataPacket
-                self?.receiveSinglePacket(from: self?.commandConnection) { dataPacket, recvError in
-                    if let recvError = recvError {
-                        continuation.resume(throwing: recvError)
-                        return
-                    }
-                    let payload = dataPacket?.payload
-                    
-                    // 2. 读取最后的 OperationResponse (Type 7)
-                    self?.receiveSinglePacket(from: self?.commandConnection) { _, _ in
-                        continuation.resume(returning: payload)
+                self?.receiveFullDataTransaction(from: self?.commandConnection) { payloadData, txError in
+                    if let txError = txError {
+                        continuation.resume(throwing: txError)
+                    } else {
+                        continuation.resume(returning: payloadData)
                     }
                 }
             }))
@@ -382,19 +371,10 @@ public class PTPIPSession: ObservableObject {
                     continuation.resume(throwing: error)
                     return
                 }
-                // 1. 读取 LiveView 数据帧
-                self?.receiveSinglePacket(from: self?.commandConnection) { recvPacket, recvError in
-                    if let recvError = recvError {
-                        continuation.resume(throwing: recvError)
-                        return
-                    }
-                    let frameData = recvPacket?.payload
-                    
-                    // 如果收到的是 Data 包 (Type 9/10/12)，继续消耗随后的 OperationResponse (Type 7)
-                    if let pType = recvPacket?.type, pType != .operationResponse {
-                        self?.receiveSinglePacket(from: self?.commandConnection) { _, _ in
-                            continuation.resume(returning: frameData)
-                        }
+                // 通过完整 Data Phase 收集器提取几万字节的完整 JPEG 图像
+                self?.receiveFullDataTransaction(from: self?.commandConnection) { frameData, txError in
+                    if let txError = txError {
+                        continuation.resume(throwing: txError)
                     } else {
                         continuation.resume(returning: frameData)
                     }
@@ -409,6 +389,58 @@ public class PTPIPSession: ObservableObject {
         let normX = UInt32(min(max(xRatio, 0.0), 1.0) * 1000.0)
         let normY = UInt32(min(max(yRatio, 0.0), 1.0) * 1000.0)
         try await sendOperation(opCode: .nikonEndLiveView, params: [normX, normY])
+    }
+    
+    // MARK: - Data Phase 完整事务收集器 (StartData -> Data -> EndData -> OperationResponse)
+    
+    /// 循环收集整个 Data Phase 数据流，直到收到最后的 OperationResponse (Type 7) 并排空缓冲
+    private func receiveFullDataTransaction(from connection: NWConnection?, completion: @escaping (Data?, Error?) -> Void) {
+        var accumulatedData = Data()
+        
+        func fetchNextPacket() {
+            receiveSinglePacket(from: connection) { packet, error in
+                if let error = error {
+                    completion(nil, error)
+                    return
+                }
+                guard let packet = packet else {
+                    completion(accumulatedData.isEmpty ? nil : accumulatedData, nil)
+                    return
+                }
+                
+                switch packet.type {
+                case .startDataPacket:
+                    // StartData 包含 TransactionID(4B) + TotalLength(8B)，记录后继续等待真正的 DataPacket
+                    fetchNextPacket()
+                    
+                case .dataPacket, .endDataPacket:
+                    // Data/EndData 包含 TransactionID(4B) + 真正的 Payload 数据体
+                    if packet.payload.count > 4 {
+                        let actualPayload = packet.payload.subdata(in: 4..<packet.payload.count)
+                        accumulatedData.append(actualPayload)
+                    } else {
+                        accumulatedData.append(packet.payload)
+                    }
+                    
+                    if packet.type == .endDataPacket {
+                        // 读完 EndData 后，还必须读取随后的 OperationResponse (Type 7)
+                        fetchNextPacket()
+                    } else {
+                        fetchNextPacket()
+                    }
+                    
+                case .operationResponse:
+                    // 事务圆满结束！返回累加的所有数据体
+                    completion(accumulatedData.isEmpty ? packet.payload : accumulatedData, nil)
+                    
+                default:
+                    // 其他未知包，返回已有数据
+                    completion(accumulatedData.isEmpty ? packet.payload : accumulatedData, nil)
+                }
+            }
+        }
+        
+        fetchNextPacket()
     }
     
     // MARK: - 底层 Packet 精确累加接收 (完全免疫 TCP 分片)

@@ -76,10 +76,12 @@ public class NikonSDKAdapter: CameraServiceProtocol {
             status.sdCardInserted = true
             cameraStatusSubject.send(status)
             
-            // 5. 连接稳定后异步尝试获取挂载镜头的动态光圈列表与焦距
+            // 5. 连接就绪后自动启动取景并异步获取挂载镜头的动态光圈列表与焦距
             Task {
-                try? await Task.sleep(nanoseconds: 300_000_000)
+                try? await Task.sleep(nanoseconds: 200_000_000)
                 try? await self.refreshLensProperties()
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                try? await self.toggleLiveView(true)
             }
         } catch {
             connectionStateSubject.send(.error(message: error.localizedDescription))
@@ -208,15 +210,11 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         
         // 1. 请求光圈属性描述 (GetDevicePropDesc 0x5007)
         if let apertureDescData = try? await ptpSession.requestDevicePropDesc(propCode: .aperture) {
-            // 解析 PTP DevicePropDesc 报文结构中的 Enum 表 (FormFlag == 0x02)
-            // 报文结构: PropCode(2B) + DataType(2B) + GetSet(1B) + Default(2B) + Current(2B) + FormFlag(1B) + Count(2B) + Values(2B * N)
-            if apertureDescData.count >= 12 {
-                let parsedApertures = parsePTPEnumValues(from: apertureDescData)
-                if !parsedApertures.isEmpty {
-                    lens.supportedApertures = parsedApertures
-                    if let first = parsedApertures.first { lens.maxAperture = first }
-                    if let last = parsedApertures.last { lens.minAperture = last }
-                }
+            let parsedApertures = parsePTPEnumValues(from: apertureDescData)
+            if !parsedApertures.isEmpty {
+                lens.supportedApertures = parsedApertures
+                if let first = parsedApertures.first { lens.maxAperture = first }
+                if let last = parsedApertures.last { lens.minAperture = last }
             }
         }
         
@@ -224,7 +222,9 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         if let focalData = try? await ptpSession.requestDevicePropValue(propCode: .focalLength) {
             if focalData.count >= 4 {
                 let rawFocal = focalData.withUnsafeBytes { $0.load(fromByteOffset: 0, as: UInt32.self).littleEndian }
-                lens.currentFocalLength = NikonPTPValueConverter.ptpToFocalLengthString(rawFocal)
+                if rawFocal > 0 && rawFocal < 200000 {
+                    lens.currentFocalLength = NikonPTPValueConverter.ptpToFocalLengthString(rawFocal)
+                }
             }
         }
         
@@ -233,26 +233,46 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         cameraStatusSubject.send(status)
     }
     
-    /// 解析 PTP 属性描述包中的枚举数组
+    /// 解析 PTP 属性描述包中的枚举数组 (支持自动扫描与多偏移量适配)
     private func parsePTPEnumValues(from data: Data) -> [String] {
-        // 安全查找并提取 2 字节无符号整数序列
         var apertures: [String] = []
         let totalCount = data.count
-        guard totalCount >= 14 else { return [] }
+        guard totalCount >= 8 else { return [] }
         
-        // 尝试从第 10 字节开始寻找 Count (UINT16)
-        let numValues = Int(data.withUnsafeBytes { $0.load(fromByteOffset: 10, as: UInt16.self).littleEndian })
-        if numValues > 0 && numValues < 60 && (12 + numValues * 2) <= totalCount {
-            for i in 0..<numValues {
-                let offset = 12 + i * 2
-                let rawVal = data.withUnsafeBytes { $0.load(fromByteOffset: offset, as: UInt16.self).littleEndian }
-                let label = NikonPTPValueConverter.ptpToApertureString(rawVal)
-                if !apertures.contains(label) {
-                    apertures.append(label)
+        // 1. 优先标准结构扫描 (在 offset 8~24 之间定位 NumberOfValues)
+        for offset in 8...min(24, totalCount - 4) {
+            let countCandidate = Int(data.withUnsafeBytes { $0.load(fromByteOffset: offset, as: UInt16.self).littleEndian })
+            if countCandidate >= 3 && countCandidate <= 45 && (offset + 2 + countCandidate * 2) <= totalCount {
+                var tempAps: [String] = []
+                for i in 0..<countCandidate {
+                    let valOffset = offset + 2 + i * 2
+                    let rawVal = data.withUnsafeBytes { $0.load(fromByteOffset: valOffset, as: UInt16.self).littleEndian }
+                    if rawVal >= 90 && rawVal <= 4500 { // f/0.9 ~ f/45 合理光圈范围
+                        tempAps.append(NikonPTPValueConverter.ptpToApertureString(rawVal))
+                    }
+                }
+                if tempAps.count == countCandidate {
+                    return tempAps
                 }
             }
         }
-        return apertures
+        
+        // 2. 备用扫描：如果整包中提取出连续合理的光圈数值
+        data.withUnsafeBytes { ptr in
+            guard let base = ptr.bindMemory(to: UInt16.self).baseAddress else { return }
+            let wordCount = totalCount / 2
+            for i in 0..<wordCount {
+                let rawVal = base[i].littleEndian
+                if rawVal >= 120 && rawVal <= 3600 && (rawVal % 10 == 0 || rawVal % 5 == 0) {
+                    let label = NikonPTPValueConverter.ptpToApertureString(rawVal)
+                    if !apertures.contains(label) {
+                        apertures.append(label)
+                    }
+                }
+            }
+        }
+        
+        return apertures.count >= 3 ? apertures : []
     }
     
     public func setAFPoint(x: Float, y: Float) async throws {
