@@ -21,6 +21,7 @@
 		B1000013 /* NikonPTPCodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000013 /* NikonPTPCodes.swift */; };
 		B1000014 /* PTPPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000014 /* PTPPacket.swift */; };
 		B1000015 /* PTPIPSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000015 /* PTPIPSession.swift */; };
+		B1000016 /* HotspotManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000016 /* HotspotManager.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -40,6 +41,7 @@
 		F1000013 /* NikonPTPCodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonPTPCodes.swift; sourceTree = "<group>"; };
 		F1000014 /* PTPPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTPPacket.swift; sourceTree = "<group>"; };
 		F1000015 /* PTPIPSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTPIPSession.swift; sourceTree = "<group>"; };
+		F1000016 /* HotspotManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotspotManager.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -91,6 +93,7 @@
 				F1000005 /* BonjourDiscoveryService.swift */,
 				F1000006 /* MockCameraAdapter.swift */,
 				F1000007 /* NikonAdapter.swift */,
+				F1000016 /* HotspotManager.swift */,
 				A10000000000000000000020 /* PTPIP */,
 			);
 			path = Core;
@@ -214,6 +217,7 @@
 				B1000013 /* NikonPTPCodes.swift in Sources */,
 				B1000014 /* PTPPacket.swift in Sources */,
 				B1000015 /* PTPIPSession.swift in Sources */,
+				B1000016 /* HotspotManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

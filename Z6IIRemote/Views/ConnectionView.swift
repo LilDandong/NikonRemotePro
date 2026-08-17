@@ -97,7 +97,30 @@ struct ConnectionView: View {
                 }
                 
                 // 快捷极速直连选项
-                Section(header: Text("极速直连")) {
+                Section(header: Text("App 内免跳转极速识别与直连")) {
+                    Button(action: {
+                        viewModel.connectHotspotAndCamera(ssid: "Z6II_Camera")
+                    }) {
+                        HStack {
+                            Image(systemName: "sparkles.tv.fill")
+                                .font(.title2)
+                                .foregroundColor(.purple)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("App 内识别并弹出加入相机 Wi-Fi")
+                                    .font(.headline)
+                                    .foregroundColor(.purple)
+                                Text("不跳出 App，直接弹出 iOS 原生系统弹窗连接相网热点")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            if viewModel.hotspotManager.isConnectingHotspot {
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(viewModel.connectionState.isConnected || viewModel.hotspotManager.isConnectingHotspot)
+                    
                     Button(action: {
                         let realDevice = DiscoveredDevice(
                             name: "Nikon Z6 II 相机 (Wi-Fi 直连)",

@@ -10,6 +10,7 @@ public class CameraViewModel: ObservableObject {
     @Published public var showingErrorAlert: Bool = false
     
     public let discoveryService = BonjourDiscoveryService()
+    public let hotspotManager = HotspotManager()
     
     private var activeService: CameraServiceProtocol
     private let mockAdapter = MockCameraAdapter()
@@ -124,6 +125,26 @@ public class CameraViewModel: ObservableObject {
     public func toggleLiveView() {
         Task {
             try? await activeService.toggleLiveView(!cameraStatus.isLiveViewActive)
+        }
+    }
+    
+    /// 在 App 内部触发 iOS 系统 [加入 Wi-Fi] 原生弹窗，加入后自动与相机握手
+    public func connectHotspotAndCamera(ssid: String = "Z6II_Camera", passphrase: String? = nil) {
+        Task {
+            do {
+                _ = try await hotspotManager.connectToCameraHotspot(ssid: ssid, passphrase: passphrase)
+                // 挂载网络成功，连接默认相机 IP 192.168.1.1 端口 15740
+                let realDevice = DiscoveredDevice(
+                    name: "Nikon Z6 II (\(ssid))",
+                    host: "192.168.1.1",
+                    port: 15740,
+                    isMock: false
+                )
+                try await activeService.connect(to: realDevice)
+            } catch {
+                self.errorMessage = error.localizedDescription
+                self.showingErrorAlert = true
+            }
         }
     }
 }
