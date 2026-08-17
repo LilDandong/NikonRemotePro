@@ -21,8 +21,8 @@ public class PTPHeartbeatManager {
                     self?.stop()
                     return
                 }
-                // 发送轻量级的 DevicePropDesc 询问 (0x1014) 或 Ping (0x9207 / 0x1001)
-                try? await session.sendOperation(opCode: .getDeviceInfo)
+                // 发送轻量级的尼康设备就绪心跳保活 (0x9207)
+                try? await session.sendOperation(opCode: .nikonDeviceReady)
             }
         }
     }

@@ -76,8 +76,9 @@ public class NikonSDKAdapter: CameraServiceProtocol {
             status.sdCardInserted = true
             cameraStatusSubject.send(status)
             
-            // 5. 自动获取挂载镜头的动态光圈列表与焦距
+            // 5. 连接稳定后异步尝试获取挂载镜头的动态光圈列表与焦距
             Task {
+                try? await Task.sleep(nanoseconds: 300_000_000)
                 try? await self.refreshLensProperties()
             }
         } catch {
