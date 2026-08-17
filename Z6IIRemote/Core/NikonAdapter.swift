@@ -215,13 +215,18 @@ public class NikonSDKAdapter: CameraServiceProtocol {
                 lens.supportedApertures = parsedApertures
                 if let first = parsedApertures.first { lens.maxAperture = first }
                 if let last = parsedApertures.last { lens.minAperture = last }
+                AppLogger.shared.log("成功解析镜头光圈列表 (\(parsedApertures.count) 档: \(parsedApertures.first ?? "") ~ \(parsedApertures.last ?? ""))", tag: "PTP")
+            } else {
+                AppLogger.shared.log("光圈属性描述包收到但未解析出枚举 (长度 \(apertureDescData.count))", tag: "PTP")
             }
         }
         
         // 2. 请求实时焦距 (GetDevicePropValue 0x5008)
         if let focalData = try? await ptpSession.requestDevicePropValue(propCode: .focalLength) {
             if let rawFocal = focalData.safeReadUInt32LE(at: 0), rawFocal > 0, rawFocal < 200000 {
-                lens.currentFocalLength = NikonPTPValueConverter.ptpToFocalLengthString(rawFocal)
+                let focalStr = NikonPTPValueConverter.ptpToFocalLengthString(rawFocal)
+                lens.currentFocalLength = focalStr
+                AppLogger.shared.log("实时焦距: \(focalStr)", tag: "PTP")
             }
         }
         

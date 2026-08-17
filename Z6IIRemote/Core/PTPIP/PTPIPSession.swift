@@ -6,7 +6,7 @@ import Combine
 /// 针对相机热点 (无公网 Internet 的私有局域网 Wi-Fi) 进行底层 TCP 堆栈优化：
 /// 1. 明确禁用蜂窝数据降级 (prohibitedInterfaceTypes = [.cellular])，彻底解决 iOS Wi-Fi Assist 抢占导致的 channel-flow 失败；
 /// 2. 启用 TCP_NODELAY 与保活，降低取景延迟；
-/// 3. 双通道握手 (Command + Event) 保证真机协议稳定。
+/// 3. 精准的 PTP/IP Data Phase 状态机，绝不盲读丢弃字节，确保 TCP 字节流 100% 同步对齐。
 public class PTPIPSession: ObservableObject {
     @Published public private(set) var isConnected: Bool = false
     @Published public private(set) var connectionNumber: UInt32 = 0
@@ -347,7 +347,6 @@ public class PTPIPSession: ObservableObject {
                 }
                 self?.receiveFullDataTransaction(from: self?.commandConnection) { frameData, txError in
                     if let txError = txError {
-                        AppLogger.shared.log("LiveView 数据接收异常: \(txError)", tag: "LiveView", isError: true)
                         continuation.resume(throwing: txError)
                     } else {
                         continuation.resume(returning: frameData)
@@ -385,12 +384,10 @@ public class PTPIPSession: ObservableObject {
         }
         
         guard let data = rawData, data.count >= 4 else {
-            AppLogger.shared.log("GetObjectHandles 返回数据为空或过短 (count = \(rawData?.count ?? 0))", tag: "SD Card", isError: true)
             return []
         }
         // 解析 PTP Array: 4 字节元素个数，随后每个元素为 4 字节 Handle (UINT32)
         guard let count = data.safeReadUInt32LE(at: 0), count > 0 else {
-            AppLogger.shared.log("GetObjectHandles 解析个数为 0", tag: "SD Card")
             return []
         }
         var handles: [UInt32] = []
@@ -437,7 +434,7 @@ public class PTPIPSession: ObservableObject {
         try await sendOperation(opCode: .nikonEndLiveView, params: [normX, normY])
     }
     
-    // MARK: - Data Phase 完整事务收集器 (StartData -> Data -> EndData -> OperationResponse)
+    // MARK: - 精准 PTP/IP Data Phase 状态机 (绝不多读或丢弃 TCP 字节)
     
     private func receiveFullDataTransaction(from connection: NWConnection?, completion: @escaping (Data?, Error?) -> Void) {
         var accumulatedData = Data()
@@ -455,9 +452,11 @@ public class PTPIPSession: ObservableObject {
                 
                 switch packet.type {
                 case .startDataPacket:
+                    // StartData (Type 9): 提取期待长度后，立即读取下一个数据包
                     fetchNextPacket()
                     
                 case .dataPacket:
+                    // DataPacket (Type 10): 剥离 4B TransactionID 并累加数据，继续等待
                     if packet.payload.count > 4 {
                         accumulatedData.append(packet.payload.subdata(in: 4..<packet.payload.count))
                     } else {
@@ -466,20 +465,21 @@ public class PTPIPSession: ObservableObject {
                     fetchNextPacket()
                     
                 case .endDataPacket:
+                    // EndDataPacket (Type 12): 数据传输结束！
                     if packet.payload.count > 4 {
                         accumulatedData.append(packet.payload.subdata(in: 4..<packet.payload.count))
                     } else {
                         accumulatedData.append(packet.payload)
                     }
-                    // 消费随后的 OperationResponse (Type 7) 保持 TCP 缓冲区干净
-                    self.receiveSinglePacket(from: connection) { _, _ in
-                        completion(accumulatedData, nil)
-                    }
+                    // 数据已完整收到，立即返回结果（绝不盲目多读 8 字节导致流错位！）
+                    completion(accumulatedData, nil)
                     
                 case .operationResponse:
+                    // OperationResponse (Type 7): 事务圆满结束
                     completion(accumulatedData.isEmpty ? packet.payload : accumulatedData, nil)
                     
                 default:
+                    // 其他包类型，安全返回累加数据
                     completion(accumulatedData.isEmpty ? packet.payload : accumulatedData, nil)
                 }
             }
@@ -488,7 +488,7 @@ public class PTPIPSession: ObservableObject {
         fetchNextPacket()
     }
     
-    // MARK: - 底层 Packet 精确累加接收 (完全免疫 TCP 分片)
+    // MARK: - 底层 Packet 精确累加接收 (完全免疫 TCP 分片与粘包)
     
     private func receiveSinglePacket(from connection: NWConnection?, completion: @escaping (PTPPacket?, Error?) -> Void) {
         guard let connection = connection else {
@@ -496,7 +496,7 @@ public class PTPIPSession: ObservableObject {
             return
         }
         
-        // 先精确读取 8 字节的 PTP/IP Header
+        // 1. 精确读取 8 字节的 PTP/IP Header (Length 4B + Type 4B)
         receiveExactBytes(from: connection, length: 8) { [weak self] headerData, headerError in
             if let headerError = headerError {
                 completion(nil, headerError)
@@ -509,7 +509,10 @@ public class PTPIPSession: ObservableObject {
                 return
             }
             
+            // 安全过滤合法 PTP/IP Type (1..14)
             guard let packetType = PTPIPType(rawValue: typeRaw) else {
+                // 如果遭遇错位字节，记录日志并抛错，便于触发自愈
+                AppLogger.shared.log("遭遇非标准报文类型 \(typeRaw), TotalLength = \(totalLength)", tag: "PTP", isError: true)
                 completion(nil, CameraError.connectionFailed("未知报文类型 \(typeRaw)"))
                 return
             }
@@ -521,7 +524,7 @@ public class PTPIPSession: ObservableObject {
                 return
             }
             
-            // 精确读取完整 Payload 数据体
+            // 2. 精确读取完整 Payload 数据体 (分片自动累加组装)
             self?.receiveExactBytes(from: connection, length: payloadLength) { payloadData, payloadError in
                 if let payloadError = payloadError {
                     completion(nil, payloadError)

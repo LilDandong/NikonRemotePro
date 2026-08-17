@@ -53,7 +53,11 @@ public class LiveViewStreamDecoder: ObservableObject {
                         self.currentFrame = image
                         self.updateFPS()
                     }
+                } else {
+                    AppLogger.shared.log("UIImage 解码 JPEG 失败 (字节数 \(jpegData.count))", tag: "LiveView", isError: true)
                 }
+            } else {
+                AppLogger.shared.log("LiveView 报文中未找到 0xFF 0xD8 (总字节数 \(total))", tag: "LiveView", isError: true)
             }
         }
     }
