@@ -7,6 +7,7 @@ struct CameraControlView: View {
     @State private var showHistogram: Bool = true
     @State private var showIntervalometer: Bool = false
     @State private var showCameraModelPicker: Bool = false
+    @State private var showCustomInputSheet: Bool = false
     
     @ObservedObject private var cloudAuthService = NikonCloudAuthService.shared
     
@@ -69,16 +70,29 @@ struct CameraControlView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button {
-                        showCameraModelPicker = true
-                    } label: {
-                        Image(systemName: "camera.badge.ellipsis")
-                            .font(.subheadline)
+                    HStack(spacing: 12) {
+                        Button {
+                            showCameraModelPicker = true
+                        } label: {
+                            Image(systemName: "camera.badge.ellipsis")
+                                .font(.subheadline)
+                        }
+                        
+                        Button {
+                            showCustomInputSheet = true
+                        } label: {
+                            Image(systemName: "slider.horizontal.2.square")
+                                .font(.subheadline)
+                                .foregroundColor(.cyan)
+                        }
                     }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     connectionIndicator
                 }
+            }
+            .sheet(isPresented: $showCustomInputSheet) {
+                CustomParameterInputSheet(viewModel: viewModel)
             }
             .sheet(isPresented: $showIntervalometer) {
                 IntervalometerSheet {

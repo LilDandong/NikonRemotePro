@@ -201,6 +201,16 @@ struct GalleryView: View {
                         }
                         .foregroundColor(.blue)
                         
+                        ShareLink(item: "\(item.filename)\n\(item.fileType) | \(item.aperture) | \(item.iso) | \(item.shutter)") {
+                            HStack {
+                                Spacer()
+                                Label("系统分享 / AirDrop 隔空投送", systemImage: "square.and.arrow.up")
+                                    .fontWeight(.medium)
+                                Spacer()
+                            }
+                        }
+                        .foregroundColor(.green)
+                        
                         Button(role: .destructive) {
                             selectedItem = nil
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
