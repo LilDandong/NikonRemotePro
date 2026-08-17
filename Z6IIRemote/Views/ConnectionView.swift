@@ -96,6 +96,36 @@ struct ConnectionView: View {
                     }
                 }
                 
+                // 快捷极速直连选项
+                Section(header: Text("极速直连")) {
+                    Button(action: {
+                        let realDevice = DiscoveredDevice(
+                            name: "Nikon Z6 II 相机 (Wi-Fi 直连)",
+                            host: "192.168.1.1",
+                            port: 15740,
+                            serviceType: "_nikon-ptp._tcp",
+                            isMock: false
+                        )
+                        viewModel.connect(to: realDevice)
+                    }) {
+                        HStack {
+                            Image(systemName: "wifi.circle.fill")
+                                .font(.title2)
+                                .foregroundColor(.blue)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("一键直连已挂载 Wi-Fi 相机")
+                                    .font(.headline)
+                                    .foregroundColor(.blue)
+                                Text("自动连接已加入的 Z6 II 相机热点 (192.168.1.1)")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                        }
+                    }
+                    .disabled(viewModel.connectionState.isConnected)
+                }
+                
                 // 开发者 / 测试选项
                 Section(header: Text("开发者与测试选项")) {
                     Button(action: {

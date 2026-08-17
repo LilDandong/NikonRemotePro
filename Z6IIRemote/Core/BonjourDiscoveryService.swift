@@ -20,6 +20,16 @@ public class BonjourDiscoveryService: ObservableObject {
         isSearching = true
         discoveredDevices.removeAll()
         
+        // 1. 自动添加基于相网关默认 IP (192.168.1.1) 的物理 Z6 II 直连节点
+        let realCameraDevice = DiscoveredDevice(
+            name: "Nikon Z6 II 相机 (Wi-Fi 直连)",
+            host: "192.168.1.1",
+            port: 15740,
+            serviceType: "_nikon-ptp._tcp",
+            isMock: false
+        )
+        discoveredDevices.append(realCameraDevice)
+        
         if includeMock {
             // 明确的 Mock 虚构节点，清晰标记为 [Mock 设备]
             let mockDevice = DiscoveredDevice(
