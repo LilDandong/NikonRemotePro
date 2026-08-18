@@ -56,14 +56,16 @@ struct FullscreenMonitorView: View {
                         .stroke(Color.white.opacity(0.12), lineWidth: 0.5)
                     }
                     
-                    // 3. 电子水平仪
+                    // 3. 电子水平仪 (接入真实 CoreMotion 传感器)
                     if showHorizon {
                         HStack(spacing: 10) {
-                            Rectangle().fill(Color.green).frame(width: 60, height: 2)
-                            Circle().stroke(Color.green, lineWidth: 1.5).frame(width: 16, height: 16)
-                            Rectangle().fill(Color.green).frame(width: 60, height: 2)
+                            Rectangle().fill(viewModel.isDeviceLevel ? Color.green : Color.yellow).frame(width: 60, height: 2)
+                            Circle().stroke(viewModel.isDeviceLevel ? Color.green : Color.yellow, lineWidth: 1.5).frame(width: 16, height: 16)
+                            Rectangle().fill(viewModel.isDeviceLevel ? Color.green : Color.yellow).frame(width: 60, height: 2)
                         }
                         .shadow(color: .black.opacity(0.6), radius: 3)
+                        .rotationEffect(.degrees(-viewModel.deviceRollAngle))
+                        .animation(.easeOut(duration: 0.1), value: viewModel.deviceRollAngle)
                         .position(x: geo.size.width / 2, y: geo.size.height / 2)
                     }
                     
@@ -199,7 +201,7 @@ struct FullscreenMonitorView: View {
                     VStack {
                         HStack {
                             Spacer()
-                            HistogramView()
+                            HistogramView(data: viewModel.histogramData)
                                 .padding(.top, 50)
                                 .padding(.trailing, 16)
                         }

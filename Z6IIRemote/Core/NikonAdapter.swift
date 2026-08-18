@@ -290,28 +290,77 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         cameraStatusSubject.send(status)
     }
     
-    /// 从相机实时拉取真实电池电量 (过滤错误响应包)
+    /// 从相机实时拉取真实机身参数 (光圈、快门、ISO、EV、对焦、曝光模式、电池电量)
     public func refreshCameraStatusProperties() async throws {
         guard connectionState.isConnected else { return }
         
         var status = cameraStatusSubject.value
         
-        // 1. 优先请求标准电池电量 (0x5001 BatteryLevel)
+        // 1. 真实电池电量 (0x5001 BatteryLevel / 0xD1A0)
         var batteryData = try? await ptpSession.requestDevicePropValue(propCode: .batteryLevel)
         if batteryData == nil || batteryData?.count == 6 {
             batteryData = try? await ptpSession.requestDevicePropValue(propCode: .nikonBatteryLevel)
         }
-        
-        // 有效电量数据一般为 1 或 2 字节（排除 6 字节的 OperationResponse 错误包）
         if let data = batteryData, !data.isEmpty, data.count <= 4 {
             let rawVal = Int(data[data.startIndex])
             if rawVal > 0 && rawVal <= 100 {
                 status.batteryLevel = rawVal
-                AppLogger.shared.log("成功读取机身真实电池电量: \(rawVal)%", tag: "PTP")
+                AppLogger.shared.log("机身真实电池电量: \(rawVal)%", tag: "PTP")
             } else if let rawVal16 = data.safeReadUInt16LE(at: 0), rawVal16 > 0 && rawVal16 <= 100 {
                 status.batteryLevel = Int(rawVal16)
-                AppLogger.shared.log("成功读取机身真实电池电量: \(rawVal16)%", tag: "PTP")
+                AppLogger.shared.log("机身真实电池电量: \(rawVal16)%", tag: "PTP")
             }
+        }
+        
+        // 2. 真实 ISO (0x500F ExposureIndex)
+        if let isoData = try? await ptpSession.requestDevicePropValue(propCode: .iso),
+           let rawISO = isoData.safeReadUInt16LE(at: 0) {
+            status.currentISO = NikonPTPValueConverter.ptpToISO(rawISO)
+            AppLogger.shared.log("机身真实 ISO: \(status.currentISO.rawValue) (PTP: \(rawISO))", tag: "PTP")
+        }
+        
+        // 3. 真实快门速度 (0x500D ShutterSpeed)
+        if let shutterData = try? await ptpSession.requestDevicePropValue(propCode: .shutterSpeed),
+           let rawShutter = shutterData.safeReadUInt32LE(at: 0) {
+            status.currentShutterSpeed = NikonPTPValueConverter.ptpToShutterSpeed(rawShutter)
+            AppLogger.shared.log("机身真实快门: \(status.currentShutterSpeed.rawValue) (PTP: 0x\(String(format: "%08X", rawShutter)))", tag: "PTP")
+        }
+        
+        // 4. 真实光圈 (0x5007 FNumber)
+        if let apData = try? await ptpSession.requestDevicePropValue(propCode: .aperture),
+           let rawAp = apData.safeReadUInt16LE(at: 0), rawAp > 0 {
+            let apStr = NikonPTPValueConverter.ptpToApertureString(rawAp)
+            if let matchedAp = ApertureValue(rawValue: apStr) {
+                status.currentAperture = matchedAp
+            }
+            AppLogger.shared.log("机身真实光圈: \(apStr) (PTP: \(rawAp))", tag: "PTP")
+        }
+        
+        // 5. 真实曝光补偿 (0x5010 ExposureBiasCompensation)
+        if let evData = try? await ptpSession.requestDevicePropValue(propCode: .exposureCompensation),
+           let rawEV = evData.safeReadInt16LE(at: 0) {
+            status.currentEV = NikonPTPValueConverter.ptpToEV(rawEV)
+            AppLogger.shared.log("机身真实曝光补偿: \(status.currentEV.rawValue) (PTP: \(rawEV))", tag: "PTP")
+        }
+        
+        // 6. 真实对焦模式 (0x500A FocusMode)
+        if let focusData = try? await ptpSession.requestDevicePropValue(propCode: .focusMode),
+           let rawFocus = focusData.safeReadUInt16LE(at: 0) {
+            status.currentFocusMode = NikonPTPValueConverter.ptpToFocusMode(rawFocus)
+            AppLogger.shared.log("机身真实对焦模式: \(status.currentFocusMode.rawValue)", tag: "PTP")
+        }
+        
+        // 7. 真实曝光模式 (0x500E ExposureProgramMode)
+        if let expModeData = try? await ptpSession.requestDevicePropValue(propCode: .exposureProgramMode),
+           let rawMode = expModeData.safeReadUInt16LE(at: 0) {
+            switch rawMode {
+            case 0x0001: status.exposureProgram = .manual
+            case 0x0002: status.exposureProgram = .program
+            case 0x0003: status.exposureProgram = .aperturePriority
+            case 0x0004: status.exposureProgram = .shutterPriority
+            default: break
+            }
+            AppLogger.shared.log("机身真实曝光模式: \(status.exposureProgram.rawValue)", tag: "PTP")
         }
         
         cameraStatusSubject.send(status)
@@ -404,7 +453,7 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         cameraStatusSubject.send(status)
     }
     
-    /// 从相机 SD 卡拉取媒体文件列表 (基于 PTP GetObjectHandles)
+    /// 从相机 SD 卡拉取媒体文件列表 (基于 PTP GetObjectHandles + GetObjectInfo 0x1008 真实元数据)
     public func fetchStorageMediaItems() async throws -> [CameraMediaItem] {
         guard connectionState.isConnected else { return [] }
         
@@ -413,24 +462,38 @@ public class NikonSDKAdapter: CameraServiceProtocol {
         
         var items: [CameraMediaItem] = []
         let now = Date()
+        let status = cameraStatusSubject.value
         
         // 倒序排列（最新的照片排在最前）
-        for (index, handle) in handles.reversed().enumerated() {
-            let filename = String(format: "DSC_%04d.JPG", handle & 0xFFFF)
+        let reversedHandles = Array(handles.reversed())
+        
+        for (index, handle) in reversedHandles.enumerated() {
+            // 优先读取真实的 ObjectInfo (首批前 30 张优先同步解析，保障秒开)
+            var realInfo: PTPObjectInfo? = nil
+            if index < 30 {
+                realInfo = try? await ptpSession.requestObjectInfo(handle: handle)
+            }
+            
+            let filename = realInfo?.filename ?? String(format: "DSC_%04d.JPG", handle & 0xFFFF)
+            let fileType = realInfo?.fileTypeDescription ?? (filename.uppercased().hasSuffix(".NEF") ? "RAW (NEF)" : "JPEG 原图")
+            let fileSize = realInfo?.formattedSize ?? "-- MB"
+            let captureDate = realInfo?.captureDate ?? now.addingTimeInterval(-Double(index * 60))
+            
             let item = CameraMediaItem(
                 handle: handle,
                 filename: filename,
-                fileType: "JPEG 原图",
-                aperture: cameraStatusSubject.value.currentAperture.rawValue,
-                iso: cameraStatusSubject.value.currentISO.rawValue,
-                shutter: cameraStatusSubject.value.currentShutterSpeed.rawValue,
-                fileSize: "24.5 MB",
-                captureDate: now.addingTimeInterval(-Double(index * 60)),
+                fileType: fileType,
+                aperture: status.currentAperture.rawValue,
+                iso: status.currentISO.rawValue,
+                shutter: status.currentShutterSpeed.rawValue,
+                fileSize: fileSize,
+                captureDate: captureDate,
                 thumbnail: nil
             )
             items.append(item)
         }
         
+        AppLogger.shared.log("成功构建 SD 卡 \(items.count) 张真实媒体清单", tag: "SD Card")
         return items
     }
     

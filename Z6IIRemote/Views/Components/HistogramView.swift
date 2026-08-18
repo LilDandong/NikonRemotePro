@@ -2,10 +2,12 @@ import SwiftUI
 
 /// 动态 RGB / 亮度直方图绘制组件 (HistogramView)
 struct HistogramView: View {
-    public var redValues: [CGFloat] = Array(repeating: 0.2, count: 32)
-    public var greenValues: [CGFloat] = Array(repeating: 0.4, count: 32)
-    public var blueValues: [CGFloat] = Array(repeating: 0.6, count: 32)
-    public var luminanceValues: [CGFloat] = Array(repeating: 0.5, count: 32)
+    public var data: HistogramData = HistogramData()
+    
+    private var redValues: [CGFloat] { data.redValues }
+    private var greenValues: [CGFloat] { data.greenValues }
+    private var blueValues: [CGFloat] { data.blueValues }
+    private var luminanceValues: [CGFloat] { data.luminanceValues }
     
     var body: some View {
         ZStack {

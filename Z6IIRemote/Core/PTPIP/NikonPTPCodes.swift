@@ -159,6 +159,94 @@ public struct NikonPTPValueConverter {
         }
     }
     
+    /// PTP EV 原始数值转 ExposureCompensationValue
+    public static func ptpToEV(_ ptpValue: Int16) -> ExposureCompensationValue {
+        if ptpValue <= -2500 { return .minus3_0 }
+        if ptpValue <= -1500 { return .minus2_0 }
+        if ptpValue <= -500  { return .minus1_0 }
+        if ptpValue < 500    { return .zero }
+        if ptpValue < 1500   { return .plus1_0 }
+        if ptpValue < 2500   { return .plus2_0 }
+        return .plus3_0
+    }
+    
+    /// PTP ISO 原始数值转 ISOMode
+    public static func ptpToISO(_ ptpValue: UInt16) -> ISOMode {
+        switch ptpValue {
+        case 0: return .auto
+        case 100: return .iso100
+        case 200: return .iso200
+        case 400: return .iso400
+        case 800: return .iso800
+        case 1600: return .iso1600
+        case 3200: return .iso3200
+        case 6400: return .iso6400
+        case 12800: return .iso12800
+        case 25600: return .iso25600
+        default:
+            // 模糊匹配最近档位
+            if ptpValue < 150 { return .iso100 }
+            if ptpValue < 300 { return .iso200 }
+            if ptpValue < 600 { return .iso400 }
+            if ptpValue < 1200 { return .iso800 }
+            if ptpValue < 2400 { return .iso1600 }
+            if ptpValue < 4800 { return .iso3200 }
+            if ptpValue < 9600 { return .iso6400 }
+            if ptpValue < 19200 { return .iso12800 }
+            return .iso25600
+        }
+    }
+    
+    /// PTP 快门速度原始数值转 ShutterSpeedValue
+    public static func ptpToShutterSpeed(_ ptpValue: UInt32) -> ShutterSpeedValue {
+        switch ptpValue {
+        case 0x00011F40: return .s1_8000
+        case 0x00010FA0: return .s1_4000
+        case 0x000107D0: return .s1_2000
+        case 0x000103E8: return .s1_1000
+        case 0x000101F4: return .s1_500
+        case 0x000100FA: return .s1_250
+        case 0x0001007D: return .s1_125
+        case 0x0001003C: return .s1_60
+        case 0x0001001E: return .s1_30
+        case 0x0001000F: return .s1_15
+        case 0x00010004: return .s1_4
+        case 0x0000000A: return .s1_1
+        case 0x00000014: return .s2_0
+        case 0xFFFFFFFF: return .bulb
+        default:
+            // 如果是倒数格式 (高 16 位为 1)
+            let high = ptpValue >> 16
+            let low = ptpValue & 0xFFFF
+            if high == 1 && low > 0 {
+                let denom = low
+                if denom >= 6000 { return .s1_8000 }
+                if denom >= 3000 { return .s1_4000 }
+                if denom >= 1500 { return .s1_2000 }
+                if denom >= 750  { return .s1_1000 }
+                if denom >= 350  { return .s1_500 }
+                if denom >= 180  { return .s1_250 }
+                if denom >= 90   { return .s1_125 }
+                if denom >= 45   { return .s1_60 }
+                if denom >= 20   { return .s1_30 }
+                if denom >= 10   { return .s1_15 }
+                return .s1_4
+            }
+            return .s1_125
+        }
+    }
+    
+    /// PTP 对焦模式转 FocusModeValue
+    public static func ptpToFocusMode(_ ptpValue: UInt16) -> FocusModeValue {
+        switch ptpValue {
+        case 0x0001: return .mf
+        case 0x0002: return .afS
+        case 0x0003: return .afC
+        case 0x0005: return .afF
+        default: return .afS
+        }
+    }
+    
     /// 快门释放驱动模式转 PTP 代码
     public static func driveModeToPTP(_ mode: DriveModeValue) -> UInt16 {
         switch mode {
@@ -170,6 +258,95 @@ public struct NikonPTPValueConverter {
         case .selfTimer10s: return 0x8002
         case .quiet: return 0x8004
         }
+    }
+}
+
+/// 官方标准 PTP ObjectInfo 数据集 (GetObjectInfo 0x1008 返回)
+public struct PTPObjectInfo {
+    public let storageID: UInt32
+    public let objectFormat: UInt16
+    public let compressedSize: UInt32
+    public let thumbFormat: UInt16
+    public let thumbCompressedSize: UInt32
+    public let imagePixWidth: UInt32
+    public let imagePixHeight: UInt32
+    public let filename: String
+    public let captureDate: Date?
+    
+    public var formattedSize: String {
+        let mb = Double(compressedSize) / (1024.0 * 1024.0)
+        if mb >= 1.0 {
+            return String(format: "%.1f MB", mb)
+        } else {
+            let kb = Double(compressedSize) / 1024.0
+            return String(format: "%.0f KB", kb)
+        }
+    }
+    
+    public var fileTypeDescription: String {
+        switch objectFormat {
+        case 0x3801: return "EXIF JPEG"
+        case 0x3800, 0xB101: return "RAW (NEF)"
+        case 0x3009, 0xB982: return "MOV / MP4 视频"
+        case 0x3808: return "TIFF 原图"
+        default:
+            if filename.uppercased().hasSuffix(".NEF") { return "RAW (NEF)" }
+            if filename.uppercased().hasSuffix(".JPG") || filename.uppercased().hasSuffix(".JPEG") { return "EXIF JPEG" }
+            if filename.uppercased().hasSuffix(".MOV") || filename.uppercased().hasSuffix(".MP4") { return "4K 视频" }
+            return "JPEG 图像"
+        }
+    }
+    
+    /// 从原始二进制数据流中反序列化 ObjectInfo 数据集
+    public static func parse(from data: Data) -> PTPObjectInfo? {
+        guard data.count >= 52 else { return nil }
+        
+        let storageID = data.safeReadUInt32LE(at: 0) ?? 0
+        let objectFormat = data.safeReadUInt16LE(at: 4) ?? 0
+        let compressedSize = data.safeReadUInt32LE(at: 8) ?? 0
+        let thumbFormat = data.safeReadUInt16LE(at: 12) ?? 0
+        let thumbCompressedSize = data.safeReadUInt32LE(at: 14) ?? 0
+        let imagePixWidth = data.safeReadUInt32LE(at: 26) ?? 0
+        let imagePixHeight = data.safeReadUInt32LE(at: 30) ?? 0
+        
+        // 解析 PTPString (从 offset 52 开始)
+        var offset = 52
+        let filename = readPTPString(from: data, offset: &offset) ?? "DSC_UNKNOWN.JPG"
+        let dateString = readPTPString(from: data, offset: &offset)
+        
+        var captureDate: Date? = nil
+        if let ds = dateString, !ds.isEmpty {
+            // ISO 8601 格式解析 (如 20260817T225134)
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyyMMdd'T'HHmmss"
+            captureDate = formatter.date(from: ds)
+        }
+        
+        return PTPObjectInfo(
+            storageID: storageID,
+            objectFormat: objectFormat,
+            compressedSize: compressedSize,
+            thumbFormat: thumbFormat,
+            thumbCompressedSize: thumbCompressedSize,
+            imagePixWidth: imagePixWidth,
+            imagePixHeight: imagePixHeight,
+            filename: filename,
+            captureDate: captureDate
+        )
+    }
+    
+    private static func readPTPString(from data: Data, offset: inout Int) -> String? {
+        guard offset < data.count else { return nil }
+        let numChars = Int(data[data.startIndex + offset])
+        offset += 1
+        guard numChars > 0 else { return "" }
+        
+        let byteLen = (numChars - 1) * 2
+        guard offset + byteLen <= data.count else { return nil }
+        
+        let strData = data.subdata(in: (data.startIndex + offset)..<(data.startIndex + offset + byteLen))
+        offset += numChars * 2 // 包含结尾 null
+        return String(data: strData, encoding: .utf16LittleEndian)
     }
 }
 
@@ -189,5 +366,10 @@ public extension Data {
         let b2 = UInt32(self[self.startIndex + offset + 2])
         let b3 = UInt32(self[self.startIndex + offset + 3])
         return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+    }
+    
+    func safeReadInt16LE(at offset: Int) -> Int16? {
+        guard let u16 = safeReadUInt16LE(at: offset) else { return nil }
+        return Int16(bitPattern: u16)
     }
 }

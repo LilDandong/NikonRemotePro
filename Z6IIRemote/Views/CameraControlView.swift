@@ -229,20 +229,22 @@ struct CameraControlView: View {
                         }
                         .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
                         
-                        // 3. 电子水平仪 (Virtual Horizon)
+                        // 3. 电子水平仪 (Virtual Horizon — 接入真实 CoreMotion 传感器)
                         if showLevelHorizon {
                             HStack(spacing: 8) {
                                 Rectangle()
-                                    .fill(Color.green)
+                                    .fill(viewModel.isDeviceLevel ? Color.green : Color.yellow)
                                     .frame(width: 40, height: 2)
                                 Circle()
-                                    .stroke(Color.green, lineWidth: 1.5)
+                                    .stroke(viewModel.isDeviceLevel ? Color.green : Color.yellow, lineWidth: 1.5)
                                     .frame(width: 14, height: 14)
                                 Rectangle()
-                                    .fill(Color.green)
+                                    .fill(viewModel.isDeviceLevel ? Color.green : Color.yellow)
                                     .frame(width: 40, height: 2)
                             }
                             .shadow(color: .black, radius: 2)
+                            .rotationEffect(.degrees(-viewModel.deviceRollAngle))
+                            .animation(.easeOut(duration: 0.1), value: viewModel.deviceRollAngle)
                             .position(x: geo.size.width / 2, y: geo.size.height / 2)
                         }
                         
@@ -309,7 +311,7 @@ struct CameraControlView: View {
                         Spacer()
                         
                         if showHistogram {
-                            HistogramView().padding(6)
+                            HistogramView(data: viewModel.histogramData).padding(6)
                         }
                     }
                     Spacer()

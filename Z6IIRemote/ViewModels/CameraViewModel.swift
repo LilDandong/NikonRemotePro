@@ -2,6 +2,23 @@ import Foundation
 import Combine
 import SwiftUI
 
+public struct HistogramData {
+    public var redValues: [CGFloat] = Array(repeating: 0.0, count: 32)
+    public var greenValues: [CGFloat] = Array(repeating: 0.0, count: 32)
+    public var blueValues: [CGFloat] = Array(repeating: 0.0, count: 32)
+    public var luminanceValues: [CGFloat] = Array(repeating: 0.0, count: 32)
+    
+    public init(redValues: [CGFloat] = Array(repeating: 0.0, count: 32),
+                greenValues: [CGFloat] = Array(repeating: 0.0, count: 32),
+                blueValues: [CGFloat] = Array(repeating: 0.0, count: 32),
+                luminanceValues: [CGFloat] = Array(repeating: 0.0, count: 32)) {
+        self.redValues = redValues
+        self.greenValues = greenValues
+        self.blueValues = blueValues
+        self.luminanceValues = luminanceValues
+    }
+}
+
 @MainActor
 public class CameraViewModel: ObservableObject {
     @Published public private(set) var connectionState: ConnectionState = .disconnected
@@ -16,6 +33,9 @@ public class CameraViewModel: ObservableObject {
     @Published public var activeRecipe: NikonImagingRecipe? = nil
     @Published public var userCustomPresets: [ExposurePreset] = []
     @Published public var currentLiveViewFrame: UIImage? = nil
+    @Published public var histogramData: HistogramData = HistogramData()
+    @Published public var deviceRollAngle: Double = 0.0
+    @Published public var isDeviceLevel: Bool = true
     
     /// 当前镜头支持的可用光圈候选列表 (真机连线后由 PTP 动态下发，断线回退至全量)
     public var availableApertures: [String] {
@@ -30,6 +50,7 @@ public class CameraViewModel: ObservableObject {
     public let discoveryService = BonjourDiscoveryService()
     public let hotspotManager = HotspotManager()
     public let photoLibraryManager = PhotoLibraryManager.shared
+    public let motionManager = MotionManager.shared
     
     private let nikonAdapter = NikonSDKAdapter()
     private var activeService: CameraServiceProtocol
@@ -74,9 +95,88 @@ public class CameraViewModel: ObservableObject {
         activeService.liveViewDecoder.$currentFrame
             .receive(on: DispatchQueue.main)
             .sink { [weak self] frame in
-                self?.currentLiveViewFrame = frame
+                guard let self = self else { return }
+                self.currentLiveViewFrame = frame
+                if let frame = frame {
+                    self.calculateLiveHistogram(from: frame)
+                }
             }
             .store(in: &cancellables)
+            
+        motionManager.$rollAngle
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] angle in
+                self?.deviceRollAngle = angle
+            }
+            .store(in: &cancellables)
+            
+        motionManager.$isLevel
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] isLevel in
+                self?.isDeviceLevel = isLevel
+            }
+            .store(in: &cancellables)
+    }
+    
+    private var isComputingHistogram = false
+    
+    /// 从当前取景帧中实时计算真实 32-bin RGB 与亮度直方图 (降采样 64x48，性能极致轻量 <1ms)
+    private func calculateLiveHistogram(from image: UIImage) {
+        guard !isComputingHistogram, let cgImage = image.cgImage else { return }
+        isComputingHistogram = true
+        
+        Task.detached(priority: .background) { [weak self] in
+            defer {
+                Task { @MainActor [weak self] in
+                    self?.isComputingHistogram = false
+                }
+            }
+            
+            let width = 64
+            let height = 48
+            var rawData = [UInt8](repeating: 0, count: width * height * 4)
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            guard let context = CGContext(
+                data: &rawData,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return }
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+            
+            var rBins = [Int](repeating: 0, count: 32)
+            var gBins = [Int](repeating: 0, count: 32)
+            var bBins = [Int](repeating: 0, count: 32)
+            var lBins = [Int](repeating: 0, count: 32)
+            
+            let totalPixels = width * height
+            for i in 0..<totalPixels {
+                let offset = i * 4
+                let r = Int(rawData[offset])
+                let g = Int(rawData[offset + 1])
+                let b = Int(rawData[offset + 2])
+                let l = (r * 299 + g * 587 + b * 114) / 1000
+                
+                rBins[min(r / 8, 31)] += 1
+                gBins[min(g / 8, 31)] += 1
+                bBins[min(b / 8, 31)] += 1
+                lBins[min(l / 8, 31)] += 1
+            }
+            
+            let maxCount = max(rBins.max() ?? 1, gBins.max() ?? 1, bBins.max() ?? 1, lBins.max() ?? 1, 1)
+            let rNorm = rBins.map { CGFloat($0) / CGFloat(maxCount) }
+            let gNorm = gBins.map { CGFloat($0) / CGFloat(maxCount) }
+            let bNorm = bBins.map { CGFloat($0) / CGFloat(maxCount) }
+            let lNorm = lBins.map { CGFloat($0) / CGFloat(maxCount) }
+            
+            let hist = HistogramData(redValues: rNorm, greenValues: gNorm, blueValues: bNorm, luminanceValues: lNorm)
+            await MainActor.run {
+                self?.histogramData = hist
+            }
+        }
     }
     
     // MARK: - 自动重连

@@ -694,6 +694,50 @@ public class PTPIPSession: ObservableObject {
         return ids
     }
     
+    /// 从相机获取指定对象的元数据信息 (GetObjectInfo 0x1008，包含真实文件名、文件大小、拍摄日期等)
+    public func requestObjectInfo(handle: UInt32) async throws -> PTPObjectInfo? {
+        return try await commandActor.execute { [weak self] in
+            guard let self = self, let connection = self.commandConnection else { return nil }
+            
+            let tID = self.nextTransactionID()
+            let packet = PTPPacket.makeOperationRequest(opCode: .getObjectInfo, transactionID: tID, params: [handle])
+            let sendData = packet.serialize()
+            
+            let rawData: Data? = try await withCheckedThrowingContinuation { continuation in
+                var responded = false
+                self.sessionQueue.asyncAfter(deadline: .now() + .seconds(2)) {
+                    if !responded {
+                        responded = true
+                        continuation.resume(returning: nil)
+                    }
+                }
+                
+                connection.send(content: sendData, completion: .contentProcessed({ [weak self] error in
+                    if let error = error {
+                        if !responded {
+                            responded = true
+                            continuation.resume(throwing: error)
+                        }
+                        return
+                    }
+                    self?.receiveFullDataTransaction(from: self?.commandConnection) { data, txError in
+                        if !responded {
+                            responded = true
+                            if let txError = txError {
+                                continuation.resume(throwing: txError)
+                            } else {
+                                continuation.resume(returning: data)
+                            }
+                        }
+                    }
+                }))
+            }
+            
+            guard let data = rawData else { return nil }
+            return PTPObjectInfo.parse(from: data)
+        }
+    }
+    
     /// 从相机拉取单张照片的缩略图 (GetThumb 0x100A)
     public func requestThumbnail(handle: UInt32) async throws -> Data? {
         return try await commandActor.execute { [weak self] in

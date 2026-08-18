@@ -1,4 +1,54 @@
 import Foundation
+import CoreMotion
+import Combine
+
+/// 曝光模式 (Exposure Program Mode)
+public enum ExposureProgramMode: String, CaseIterable, Identifiable, Codable {
+    case manual = "M - 手动曝光"
+    case program = "P - 程序自动"
+    case aperturePriority = "A - 光圈优先"
+    case shutterPriority = "S - 快门优先"
+    
+    public var id: String { rawValue }
+}
+
+/// 电子水平仪真实传感器管理器 (CoreMotion Virtual Horizon)
+public final class MotionManager: ObservableObject {
+    public static let shared = MotionManager()
+    
+    private let motionManager = CMMotionManager()
+    
+    /// 当前设备倾斜角度 (度数, -180 ~ 180)
+    @Published public var rollAngle: Double = 0.0
+    /// 是否处于水平对齐状态 (±1.5度以内视为合平)
+    @Published public var isLevel: Bool = true
+    
+    private var isUpdating = false
+    
+    private init() {
+        startMotionUpdates()
+    }
+    
+    public func startMotionUpdates() {
+        guard motionManager.isDeviceMotionAvailable, !isUpdating else { return }
+        isUpdating = true
+        motionManager.deviceMotionUpdateInterval = 1.0 / 30.0 // 30Hz
+        
+        motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+            guard let self = self, let motion = motion else { return }
+            let attitude = motion.attitude
+            let roll = attitude.roll * 180.0 / .pi
+            self.rollAngle = roll
+            self.isLevel = abs(roll) < 1.5 || abs(abs(roll) - 180.0) < 1.5
+        }
+    }
+    
+    public func stopMotionUpdates() {
+        guard isUpdating else { return }
+        isUpdating = false
+        motionManager.stopDeviceMotionUpdates()
+    }
+}
 
 /// 拍摄模式 (照片 vs 视频)
 public enum CaptureMode: String, CaseIterable, Identifiable, Codable {
@@ -312,6 +362,7 @@ public struct CameraStatusModel: Codable {
     public var currentDriveMode: DriveModeValue
     public var currentLens: LensInfoModel
     public var bracketingConfig: BracketingConfig
+    public var exposureProgram: ExposureProgramMode
     
     public var selectedCameraModel: NikonCameraModel
     public var captureMode: CaptureMode
@@ -336,6 +387,7 @@ public struct CameraStatusModel: Codable {
         currentDriveMode: DriveModeValue = .single,
         currentLens: LensInfoModel = LensInfoModel(),
         bracketingConfig: BracketingConfig = BracketingConfig(numberOfShots: 3, evStep: 1.0),
+        exposureProgram: ExposureProgramMode = .manual,
         selectedCameraModel: NikonCameraModel = CameraModelRegistry.defaultModel,
         captureMode: CaptureMode = .photo,
         isRecordingVideo: Bool = false,
@@ -358,6 +410,7 @@ public struct CameraStatusModel: Codable {
         self.currentDriveMode = currentDriveMode
         self.currentLens = currentLens
         self.bracketingConfig = bracketingConfig
+        self.exposureProgram = exposureProgram
         self.selectedCameraModel = selectedCameraModel
         self.captureMode = captureMode
         self.isRecordingVideo = isRecordingVideo
