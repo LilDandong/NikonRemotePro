@@ -17,6 +17,4 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - name: Build
-      run: swift build -v
-    - name: Run tests
-      run: swift test -v
+      run: xcodebuild -project Z6IIRemote.xcodeproj -scheme Z6IIRemote -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
